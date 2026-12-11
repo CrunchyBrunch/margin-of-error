@@ -117,11 +117,11 @@
     const aug = A.map((r, i) => r.concat([b[i]]));
     const RA = rref(aug).R;
     const part = Array(n).fill(0); piv.forEach((pc, i) => { part[pc] = clean(RA[i][n]); });
-    const geo = ['point (the origin)', 'line', 'plane', '3-D space'][N.length] || N.length + '-D space';
+    const geo = ['point', 'line', 'plane', '3-D space'][N.length] || N.length + '-D space';
     const steps = [];
     if (!homog) steps.push({ kind: 'solves', label: 'A particular solution p', A, b, particular: part, placeholder: '(' + Array(n).fill('·').join(', ') + ')', display: vH(part) + ' (or any p with Ap = b)' });
     steps.push({ kind: 'basis', label: 'Direction vectors (basis of Nul A)', answer: N, n, placeholder: N.length ? Array(N.length).fill('(' + Array(n).fill('·').join(', ') + ')').join(', ') : 'none', traps: [{ id: 'free_basic', value: N.length ? [N[0].map((x, i) => (piv.includes(i) ? 0 : x))].concat(N.slice(1)) : [] }] });
-    steps.push({ kind: 'choice', label: 'Geometrically, the solution set is a', options: ['point', 'line', 'plane', '3-D space'], answer: Math.min(3, N.length), traps: [{ id: 'span_dim', value: Math.min(3, piv.length) }] });
+    steps.push({ kind: 'choice', label: 'Geometrically, the solution set is a', options: ['point', 'line', 'plane', '3-D space', '4-D space'], answer: N.length, traps: [{ id: 'span_dim', value: piv.length }] });
     const pvf = 'x = ' + (homog ? '' : vH(part) + ' + ') + N.map((v, k) => 'x<sub>' + (n - N.length + k + 1 > 0 ? [...Array(n).keys()].filter((j) => !piv.includes(j))[k] + 1 : '') + '</sub>' + vH(v)).join(' + ');
     return { surface: (homog ? 'h' : 'nh') + N.length, points: 9, source: canon ? 'Midterm 1 Q10' : null,
       prompt: 'Write the solution set of <b>A' + 'x = ' + (homog ? '0' : 'b') + '</b> in parametric vector form, where<div class="matwrap">A = ' + matH(A) + (homog ? '' : ', b = ' + colH(b)) + '</div>Enter the pieces of x = p + t₁v₁ + t₂v₂ + …, then describe it geometrically (it lives in ℝ<sup>' + n + '</sup>).',
@@ -366,7 +366,8 @@
     if (s === 'tri3') { const d = [rng.int(-3, 4), rng.int(-3, 4), rng.int(-3, 4)]; const A = [[d[0], rng.int(-4, 4), rng.int(-4, 4)], [0, d[1], rng.int(-4, 4)], [0, 0, d[2]]]; return { surface: s, prompt: 'Find the eigenvalues (with repetition) of A = ' + matH(A) + '.', steps: [{ kind: 'set', label: 'Eigenvalues', answer: d }], solution: eq('Triangular → eigenvalues are the diagonal entries: <b>' + d.join(', ') + '</b>') }; }
     const E = eig2(rng);
     if (s === 'check') {
-      const isEv = rng.chance(0.5); const v = isEv ? E.v[1] : [E.v[1][0] + 1, E.v[1][1]];
+      const isEv = rng.chance(0.5); let v = isEv ? E.v[1] : [E.v[1][0] + 1, E.v[1][1]];
+      for (let t = 1; !isEv && (M.parallel(v, E.v[0]) || M.parallel(v, E.v[1]) || (!v[0] && !v[1])); t++) v = [E.v[1][0] + t, E.v[1][1] + (t > 3 ? 1 : 0)];
       const Av = mv(E.A, v);
       return { surface: s, prompt: 'Is v = ' + vH(v) + ' an eigenvector of A = ' + matH(E.A) + '? If so, for which eigenvalue?',
         steps: [{ kind: 'choice', label: 'Eigenvector?', options: ['Yes', 'No — Av is not a multiple of v'], answer: isEv ? 0 : 1 }].concat(isEv ? [exprStep({ label: 'λ', answer: E.l[1] })] : []),
@@ -407,9 +408,10 @@
         steps: [{ kind: 'mat', label: 'A^' + k, answer: Ak, display: 'see solution', traps: [{ id: 'diag_order', value: mul(mul(inv(E.P), [[Math.pow(E.l[0], k), 0], [0, Math.pow(E.l[1], k)]]), E.P) }] }],
         solution: eq('A^k = P D^k P⁻¹, D^' + k + ' = ' + matH([[Math.pow(E.l[0], k), 0], [0, Math.pow(E.l[1], k)]]) + ', P⁻¹ = ' + matH(inv(E.P)), 'A^' + k + ' = ' + matH(Ak)) };
     }
-    return { surface: s, points: 9, prompt: 'Diagonalize A = ' + matH(E.A) + ': give the eigenvalues in the order you use, and the matching eigenvectors (columns of P).',
-      steps: [vecStep({ label: 'Diagonal of D (λ₁, λ₂)', answer: E.l, display: vH(E.l) + ' (either order, if P matches)' }), vecStep({ label: 'Column 1 of P (eigenvector for λ₁ = ' + E.l[0] + ')', answer: E.v[0], parallel: true, traps: [{ id: 'diag_order', value: E.v[1] }] }), vecStep({ label: 'Column 2 of P (for λ₂ = ' + E.l[1] + ')', answer: E.v[1], parallel: true, traps: [{ id: 'diag_order', value: E.v[0] }] })],
-      solution: eq('λ = ' + E.l.join(', ') + ';  P = ' + matH(E.P) + ',  D = ' + matH(E.D), 'Check: AP = PD') };
+    const lo = E.l[0] < E.l[1] ? 0 : 1, hi = 1 - lo;
+    return { surface: s, points: 9, prompt: 'Diagonalize A = ' + matH(E.A) + ': find the eigenvalues (the diagonal of D) and an eigenvector for each (the columns of P).',
+      steps: [{ kind: 'set', label: 'Eigenvalues (the diagonal of D)', answer: E.l }, vecStep({ label: 'Eigenvector for the SMALLER eigenvalue', answer: E.v[lo], parallel: true, traps: [{ id: 'diag_order', value: E.v[hi] }] }), vecStep({ label: 'Eigenvector for the LARGER eigenvalue', answer: E.v[hi], parallel: true, traps: [{ id: 'diag_order', value: E.v[lo] }] })],
+      solution: eq('λ = ' + E.l.join(', ') + ';  P = ' + matH(E.P) + ',  D = ' + matH(E.D), 'Eigenvectors (any nonzero multiple): ' + vH(E.v[lo]) + ' for ' + E.l[lo] + ', ' + vH(E.v[hi]) + ' for ' + E.l[hi], 'Column j of P must pair with D_jj. Check: AP = PD') };
   } });
 
   // ---- Ch 6 ----
@@ -480,7 +482,7 @@
     const A = [[(l1 * p * p + l2 * q * q) / n2v, ((l1 - l2) * p * q) / n2v], [((l1 - l2) * p * q) / n2v, (l1 * q * q + l2 * p * p) / n2v]];
     if (!A.flat().every((x) => Math.abs(x * 2 - Math.round(x * 2)) < 1e-9)) return this.gen(rng);
     return { surface: 'spec', points: 8, prompt: 'A = ' + matH(A) + ' is symmetric. Find its eigenvalues and orthogonal eigenvectors (an orthogonal diagonalization A = PDPᵀ).',
-      steps: [{ kind: 'set', label: 'Eigenvalues', answer: [l1, l2] }, vecStep({ label: 'Eigenvector for λ = ' + l1, answer: [p, q], parallel: true }), vecStep({ label: 'Eigenvector for λ = ' + l2, answer: [-q, p], parallel: true })],
+      steps: [{ kind: 'set', label: 'Eigenvalues', answer: [l1, l2] }, vecStep({ label: 'Eigenvector for the ' + (l1 < l2 ? 'SMALLER' : 'LARGER') + ' eigenvalue', answer: [p, q], parallel: true }), vecStep({ label: 'Eigenvector for the ' + (l1 < l2 ? 'LARGER' : 'SMALLER') + ' eigenvalue', answer: [-q, p], parallel: true })],
       solution: eq('λ = ' + l1 + ', ' + l2 + '; u₁ ∝ ' + vH([p, q]) + ', u₂ ∝ ' + vH([-q, p]) + ' (automatically orthogonal: symmetric matrix, distinct λ)', 'P = [u₁/‖u₁‖  u₂/‖u₂‖], A = λ₁u₁u₁ᵀ + λ₂u₂u₂ᵀ (spectral decomposition)') };
   } });
 
@@ -559,7 +561,7 @@
   ];
   add({ id: 'math220.tf', topic: 'TF', name: 'Validity of statements', weight: 2.0, cat: 'C', family: 'concept', gen(rng) {
     const i = rng.int(0, TF.length - 1), t = TF[i];
-    const trapId = /one-to-one|T: ℝ³/.test(t[1]) ? 'onto_11' : /ᵀ|⁻¹ = A⁻¹B/.test(t[1]) ? 'transpose_order' : /det/.test(t[1]) ? 'det_rowop' : /RREF/.test(t[1]) ? 'col_rref' : null;
+    const trapId = /one-to-one|T: ℝ³/.test(t[1]) ? 'onto_11' : /^\(AB\)ᵀ|\(AB\)⁻¹/.test(t[1]) ? 'transpose_order' : /interchanged/.test(t[1]) ? 'det_rowop' : /pivot columns of the RREF/.test(t[1]) ? 'col_rref' : null;
     return { surface: 'tf' + i, source: 'Validity-of-statements format (syllabus objectives)', prompt: 'True or false (always)? Give a reason or a counterexample.<br><b>' + t[1] + '</b>',
       steps: [{ kind: 'tf', answer: t[2], reason: t[3], traps: trapId ? [{ id: trapId, value: !t[2] }] : [] }],
       solution: '<p><b>' + (t[2] ? 'True' : 'False') + '.</b> ' + t[3] + '</p>' };

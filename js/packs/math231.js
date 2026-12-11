@@ -308,7 +308,7 @@
       const [a, b] = rng.pick([[3, 4], [4, 3], [5, 12], [12, 5], [1, 1], [2, 2]]);
       const k = a / (a * a + b * b);
       return { surface: f, prompt: 'Find the curvature of r(t) = ⟨' + a + ' cos t, ' + a + ' sin t, ' + b + 't⟩.',
-        steps: [exprStep({ label: 'κ', answer: k, display: fr(k), traps: [{ id: 'kappa_cube', value: a * Math.sqrt(a * a + b * b) / (a * a + b * b) }] })],
+        steps: [exprStep({ label: 'κ', answer: k, display: fr(k), traps: [{ id: 'kappa_cube', value: a }, { id: 'kappa_cube', value: a / Math.sqrt(a * a + b * b) }] })],
         solution: eq("|r′| = √(" + (a * a + b * b) + "), |r′ × r″| = " + a + '√(' + (a * a + b * b) + ')', 'κ = |r′ × r″| / |r′|³ = a/(a² + b²) = <b>' + fr(k) + '</b>') };
     }
     if (f === 'circle') {
@@ -387,7 +387,7 @@
     return { surface: 'p' + i, source: P.src || null, points: 6,
       prompt: 'Consider lim<sub>(x,y)→(0,0)</sub> <b>' + P.f + '</b>. (a) Find the limit along y = mx as a function of m. (b) Decide.',
       triage: { q: 'What proves a limit does NOT exist, and what proves it DOES?', a: 'DNE: two paths with different limits. Exists: a squeeze/polar bound that → 0 regardless of θ. Agreement along lines alone proves nothing.' },
-      steps: [exprStep({ label: 'Along y = mx', answer: P.m, vars: ['m'], display: P.md }), { kind: 'choice', label: 'Conclusion', options: opts, answer: ans, traps: P.path ? [{ id: 'one_path', value: 0 }] : P.dne ? [] : [{ id: 'one_path', value: 2 }] }],
+      steps: [exprStep({ label: 'Along y = mx', answer: P.m, vars: ['m'], display: P.md }), { kind: 'choice', label: 'Conclusion', options: opts, answer: ans, traps: P.path ? [{ id: 'one_path', value: 0 }] : [] }],
       solution: eq('f(x, mx) → ' + P.md) + '<p>' + P.why + ' <b>' + opts[ans] + '.</b></p>' };
   } });
 
@@ -461,9 +461,9 @@
     const s = rng.pick(['dir', 'dir', 'max']);
     if (s === 'max' && (g[0] || g[1])) {
       const m = radFrac(1, n2(g), 1);
-      return { surface: s, prompt: 'f(x, y) = ' + poly(T).h + '. At (' + a + ', ' + b + '), in which direction does f increase fastest, and what is that maximum rate?',
-        steps: [vecStep({ label: '∇f(' + a + ', ' + b + ')', answer: g }), vecStep({ label: 'Direction (any positive multiple)', answer: g, parallel: true }), exprStep({ label: 'Max rate', answer: m.asc, display: m.disp, traps: [{ id: 'norm_sq', value: n2(g) }] })],
-        solution: eq('∇f = ⟨' + poly(polyD(T, 0)).h + ', ' + poly(polyD(T, 1)).h + '⟩ → ' + vstr(g), 'Fastest increase along ∇f; rate = |∇f| = <b>' + m.disp + '</b>') + '<p class="aside">The gradient is perpendicular to the level curve through the point.</p>' };
+      return { surface: s, prompt: 'f(x, y) = ' + poly(T).h + '. At (' + a + ', ' + b + '), in which direction (as a unit vector) does f increase fastest, and what is that maximum rate?',
+        steps: [vecStep({ label: '∇f(' + a + ', ' + b + ')', answer: g }), vecStep({ label: 'Unit vector in that direction', answer: scl(1 / Math.sqrt(n2(g)), g), display: '∇f/|∇f| = ' + vstr(g) + '/' + m.disp }), exprStep({ label: 'Max rate', answer: m.asc, display: m.disp, traps: [{ id: 'norm_sq', value: n2(g) }] })],
+        solution: eq('∇f = ⟨' + poly(polyD(T, 0)).h + ', ' + poly(polyD(T, 1)).h + '⟩ → ' + vstr(g), 'Fastest increase along u = ∇f/|∇f| = ' + vstr(g) + '/' + m.disp + ' (not −∇f, which is fastest decrease); rate = |∇f| = <b>' + m.disp + '</b>') + '<p class="aside">The gradient is perpendicular to the level curve through the point.</p>' };
     }
     const [p, q, r] = rng.pick([[3, 4, 5], [1, 2, null], [5, 12, 13], [1, 1, null], [6, 8, 10]]);
     const u = [p * rng.sign(), q * rng.sign()], un2 = n2(u);
@@ -623,7 +623,7 @@
     ['If f_x and f_y both exist at P, then f is differentiable at P.', false, 'Partials can exist without differentiability (e.g. xy/(x²+y²) at the origin). Continuous partials near P are sufficient.'],
     ['If f_x and f_y exist and are continuous near P, then f is differentiable at P.', true, 'That is the differentiability criterion (Theorem in 14.4).'],
     ['If f is differentiable at P, then f is continuous at P.', true, 'Differentiable ⇒ continuous.'],
-    ['The gradient ∇f(P) is perpendicular to the level curve of f through P.', true, 'Directional derivative along the level curve is 0 = ∇f·T.'],
+    ['If ∇f(P) ≠ 0, then ∇f(P) is perpendicular to the level curve of f through P.', true, 'Directional derivative along the level curve is 0 = ∇f·T.'],
     ['The maximum directional derivative of f at P equals |∇f(P)| and occurs in the direction of ∇f(P).', true, 'D_u f = |∇f| cos θ is largest at θ = 0.'],
     ['If ∇f(P) = 0, then f has a local extremum at P.', false, 'Saddle points also have ∇f = 0 (e.g. x² − y² at the origin).'],
     ['If the limit of f along every line y = mx through (0,0) is L, then lim f = L.', false, 'Counterexample: xy²/(x² + y⁴) is 0 on every line but ½ along x = y².'],
@@ -644,7 +644,7 @@
   add({ id: 'math231.tf', topic: '14', name: 'True/false with reasons', weight: 1.0, cat: 'C', family: 'concept', gen(rng) {
     const i = rng.int(0, TF.length - 1), t = TF[i];
     return { surface: 'tf' + i, prompt: 'True or false? Give a one-line reason or counterexample.<br><b>' + t[0] + '</b>',
-      steps: [{ kind: 'tf', answer: t[1], reason: t[2], traps: /saddle|line y = mx/.test(t[0]) ? [{ id: /saddle/.test(t[2]) ? 'saddle_mimic' : 'one_path', value: !t[1] }] : [] }],
+      steps: [{ kind: 'tf', answer: t[1], reason: t[2], traps: /saddle|line y = mx/.test(t[0]) ? [{ id: /saddle/.test(t[0]) ? 'saddle_mimic' : 'one_path', value: !t[1] }] : [] }],
       solution: '<p><b>' + (t[1] ? 'True' : 'False') + '.</b> ' + t[2] + '</p>' };
   } });
 

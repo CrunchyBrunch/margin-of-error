@@ -82,7 +82,7 @@
   // ---------- shell ----------
   function shell(content) {
     const nav = [['home', 'Home'], ['map', 'Map'], ['beasts', 'Nemeses'], ['stats', 'Stats']];
-    const on = (k) => (UI.screen === k || (k === 'home' && (UI.screen === 'run' || UI.screen === 'debrief')) ? 'on' : '');
+    const on = (k) => (UI.screen === k || (k === 'home' && /^(run|debrief|brief|help)$/.test(UI.screen)) ? 'on' : '');
     return '<header class="top"><button class="brand" data-act="go" data-to="home" aria-label="Home"><b>Margin <i>of</i> Error</b><small>— know whether you know</small></button>' +
       '<nav>' + nav.map(([k, l]) => '<button class="' + on(k) + '" data-act="go" data-to="' + k + '">' + l + '</button>').join('') + '</nav>' +
       '<div class="audiowrap"><button class="iconbtn" id="soundbtn" data-act="audio-menu" aria-label="Sound settings" aria-expanded="' + !!UI.audioOpen + '" title="Sound (M mutes music)">' + soundIcon() + '</button>' + audioPanel() + '</div></header>' +
@@ -120,6 +120,7 @@
       case 'beasts': html = renderBeasts(); break;
       case 'stats': html = renderStats(); break;
       case 'help': html = renderHelp(); break;
+      case 'brief': html = renderBrief(); break;
       default: html = renderHome();
     }
     const key = enterKey(), entering = key !== UI.lastKey;
@@ -129,6 +130,82 @@
   }
   M.render = render;
   function go(screen) { UI.screen = screen; render(); scrollTo({ top: 0 }); }
+
+  // ---------- COACH: which course and which mode, right now ----------
+  // Share of the final course grade (PLAN.md). AE 309's weight was unclear; 0.2 is a middle estimate.
+  const STAKES = { ae309: 0.2, ae310: 0.15, ae311: 0.15, math220: 0.25, math231: 0.35 };
+  const MODE_NAME = { run: 'run', boss: 'mock exam', drill: 'drill', purge: 'last call' };
+  function lastMock(course) { const r = S().runs.filter((x) => x.course === course && x.mode === 'boss'); return r.length ? r[r.length - 1].end : 0; }
+  function coachPlan(now) {
+    const list = M.packOrder.map((id) => {
+      const h = (M.examTime(id) - now) / HOUR;
+      if (h <= 0) return null;
+      const r = M.courseReadiness(id, now);
+      const due = M.dueNemeses(id, now).length, active = M.activeNemeses(id).length;
+      const urgency = h < 20 ? 3 : h < 44 ? 1.6 : 1 / (1 + (h - 44) / 48);
+      const score = (STAKES[id] || 0.2) * (0.25 + (1 - r.mean)) * urgency + 0.04 * due;
+      let mode = 'run', why = [];
+      if (h < 20) why.push('exam in ' + Math.floor(h) + ' h');
+      else if (h < 44) why.push('exam ' + (h < 30 ? 'tomorrow' : 'in under 2 days'));
+      if ((STAKES[id] || 0) >= 0.25) why.push(Math.round(STAKES[id] * 100) + '% of the grade');
+      if (r.coverage < 0.5) why.push(r.coverage === 0 ? 'not yet measured' : 'only ' + Math.round(r.coverage * 100) + '% of topics seen');
+      else why.push('readiness ' + Math.round(r.mean * 100) + '%');
+      if (due) why.push(due + ' nemes' + (due > 1 ? 'es' : 'is') + ' due');
+      if (h < 30 && r.coverage >= 0.6 && now - lastMock(id) > 10 * HOUR) mode = 'boss';
+      else if (h < 14 && active >= 2) mode = 'purge';
+      return { id, h, r, due, active, score, mode, why };
+    }).filter(Boolean).sort((a, b) => b.score - a.score);
+    return list;
+  }
+  function renderCoach(now) {
+    const plan = coachPlan(now);
+    if (!plan.length) return '';
+    const top = plan[0], alt = plan[1];
+    const hr = new Date(now).getHours();
+    const soon = plan.filter((x) => x.h < 14).sort((a, b) => a.h - b.h)[0];
+    let note = '';
+    if (soon && (hr >= 23 || hr < 6)) note = '<div class="coach-note">🌙 ' + pack(soon.id).code + ' starts in ' + fmtDur(soon.h * HOUR) + '. Sleep now protects what you practised today: memories consolidate overnight, and a tired brain makes the slips your nemeses feed on. One short run, then bed.</div>';
+    else if (soon && soon.h < 3) note = '<div class="coach-note">⏱ ' + pack(soon.id).code + ' starts in ' + fmtDur(soon.h * HOUR) + '. Read your brief, warm up with a few easy wins, then stop. No new topics now.</div>';
+    return '<section class="card coach" style="--h:' + pack(top.id).hue + '" aria-label="Coach"><div class="coach-main"><div class="kicker">Coach · best use of the next 25 min</div>' +
+      '<div class="coach-pick"><b>' + pack(top.id).code + ' ' + MODE_NAME[top.mode] + '</b><span class="muted"> — ' + esc(top.why.join(' · ')) + '</span></div>' +
+      (alt ? '<div class="muted" style="font-size:12.5px;margin-top:2px">Then: ' + pack(alt.id).code + ' (' + esc(alt.why.slice(0, 2).join(', ')) + ')</div>' : '') + '</div>' +
+      '<div class="coach-act"><button class="btn primary" data-act="coach-go" data-id="' + top.id + '" data-mode="' + top.mode + '">Start</button></div>' + note + '</section>';
+  }
+
+  // ---------- BRIEF: printable pre-exam review built from YOUR errors ----------
+  function renderBrief() {
+    const c = selCourse(); setHue(c);
+    const p = pack(c), now = Date.now();
+    const st = S();
+    const nem = Object.values(st.nemeses).filter((n) => n.course === c);
+    const active = nem.filter((n) => n.status !== 'defeated').sort((a, b) => b.captures - a.captures);
+    const beaten = nem.filter((n) => n.status === 'defeated');
+    const weak = p.kcs.map((k) => ({ k, m: M.mastery(k.id, now), s: st.kc[k.id], t: M.tileState(k.id, now) }))
+      .filter((x) => x.t !== 'proven').sort((a, b) => (b.k.weight * (1 - b.m)) - (a.k.weight * (1 - a.m))).slice(0, 8);
+    const bets = st.bets.filter((b) => b.course === c);
+    const cal = M.calibrationTable(bets);
+    const cd = countdown(c, now);
+    const principle = (kcId) => { try { for (let s = 1; s < 6; s++) { const it = M.makeItem(kcId, s * 101); if (it.triage) return it.triage.a; } } catch (e) { /* ignore */ } return ''; };
+    let h = '<div class="row noprint"><div><div class="kicker">Pre-exam brief</div><h2 style="margin-top:4px">' + p.code + ' · ' + esc(p.title) + '</h2></div><span class="spacer"></span>' +
+      '<select class="sel" data-act="course-sel" aria-label="Course">' + M.packOrder.map((id) => '<option value="' + id + '" ' + (id === c ? 'selected' : '') + '>' + pack(id).code + '</option>').join('') + '</select>' +
+      '<button class="btn small" data-act="print">Print</button></div>';
+    h += '<div class="printonly"><h2>' + p.code + ' — pre-exam brief</h2></div>';
+    h += '<p class="dim" style="font-size:14px">' + esc(examLabel(c)) + (cd.past ? '' : ' · in ' + cd.txt) + '. ' + esc(p.format) + '</p>';
+    h += '<div class="section-h"><h3>Errors you actually made</h3>' + (active.length ? '<span class="spacer"></span><button class="btn small noprint" data-act="start" data-mode="purge">Last call: face all ' + active.length + '</button>' : '') + '</div>';
+    if (!nem.length) h += '<div class="empty">No recorded errors yet. Play a run first: this list is built from your own mistakes.</div>';
+    else h += '<div class="brief-list">' + active.concat(beaten).map((n) => { const m = M.getMisc(n.course, n.id) || { name: n.id, tell: '', fix: '' }; return '<div class="brief-item ' + (n.status === 'defeated' ? 'done' : '') + '"><div class="row"><b>' + esc(m.name) + '</b><span class="spacer"></span><span class="chip ' + (n.status === 'defeated' ? '' : 'nem') + '">' + (n.status === 'defeated' ? 'defeated' : 'caught you ×' + n.captures) + '</span></div><div class="dim" style="font-size:13.5px">' + esc(m.tell) + '</div><div style="font-size:13.5px;margin-top:3px"><b>Fix:</b> ' + esc(m.fix) + '</div></div>'; }).join('') + '</div>';
+    h += '<div class="section-h"><h3>Weakest, weighted by exam value</h3></div><div class="brief-list">' + weak.map((x) => {
+      const pr = principle(x.k.id);
+      return '<div class="brief-item"><div class="row"><b>' + esc(x.k.name) + '</b><span class="spacer"></span><span class="chip">' + x.t + '</span><button class="btn small ghost noprint" data-act="drill" data-kc="' + x.k.id + '">Drill</button></div>' + (pr ? '<div class="dim" style="font-size:13.5px">' + esc(pr) + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+    const c3 = cal[2], c1 = cal[0];
+    const calTxt = bets.length < 8 ? 'Not enough bets yet to judge your confidence.' :
+      c3.n >= 3 && c3.acc < 0.85 ? 'Your “Certain” answers were right ' + Math.round(c3.acc * 100) + '% of the time. On the exam, re-check the answers you feel surest about: that is where your points leak.' :
+      c1.n >= 4 && c1.acc > 0.8 ? 'Your hunches were right ' + Math.round(c1.acc * 100) + '% of the time. Trust your first method and keep moving.' : 'Your confidence tracks your accuracy. Use it to triage: do sure items first, return to hunches.';
+    h += '<div class="section-h"><h3>Your confidence</h3></div><div class="card pad"><p class="dim" style="font-size:14px;margin:0">' + esc(calTxt) + '</p></div>';
+    if (p.sheet) h += '<details class="sol card pad" style="margin-top:14px"><summary>Formula sheet (as provided on the exam)</summary>' + p.sheet + '</details>';
+    return h;
+  }
 
   // ---------- HOME ----------
   function renderHome() {
@@ -150,14 +227,14 @@
       : active.length ? '<div class="empty">' + active.length + ' nemes' + (active.length > 1 ? 'es are' : 'is is') + ' lurking. Next returns in ' + fmtDur(Math.min(...active.map((n) => n.due)) - now) + '.</div>'
       : '<div class="empty">No nemeses yet. Your first confident mistake will give one a name.</div>';
     const saved = loadSavedRun();
-    return '<section class="hero"><div class="card lead">' +
+    return renderCoach(now) + '<section class="hero"><div class="card lead">' +
       '<div class="kicker">' + (cd.past ? 'Exam finished' : 'Next up') + ' · ' + esc(examLabel(c)) + (p.place ? ' · ' + esc(p.place) : '') + '</div>' +
       '<h1>' + p.code + '<br><span class="serif" style="font-size:.5em">' + esc(p.title) + '</span></h1>' +
       '<div class="countdown"><span class="big">' + cd.big + '</span><span class="unit">' + cd.unit + '</span></div>' +
       '<div class="row" style="margin:6px 0 2px"><span class="chip c">' + (rd.coverage > 0 ? 'Readiness ' + Math.round(rd.lo * 100) + '–' + Math.round(rd.hi * 100) + '%' : 'Readiness: not yet measured') + '</span><span class="chip">Coverage ' + Math.round(rd.coverage * 100) + '%</span>' + (due.length ? '<span class="chip nem">' + due.length + ' nemes' + (due.length > 1 ? 'es' : 'is') + ' due</span>' : '') + '</div>' +
       '<p class="muted" style="font-size:12.5px;margin:6px 0 0">Readiness is a model estimate, not yet validated against a real exam.</p>' +
-      '<div class="actions">' + (saved ? '<button class="btn primary" data-act="resume">Resume ' + pack(saved.course).code + ' ' + (saved.mode === 'boss' ? 'mock exam' : saved.mode) + ' · ' + Math.min(saved.index + 1, saved.target) + '/' + saved.target + '</button>' + (saved.course !== c ? '<button class="btn" data-act="start" data-mode="run">New ' + p.code + ' run</button>' : '') : '<button class="btn primary" data-act="start" data-mode="run">Begin run · ~25 min</button>') +
-      '<button class="btn" data-act="start" data-mode="boss">Mock exam</button><button class="btn" data-act="go" data-to="map">Blueprint map</button></div>' +
+      '<div class="actions">' + (saved ? '<button class="btn primary" data-act="resume">Resume ' + pack(saved.course).code + ' ' + (MODE_NAME[saved.mode] || saved.mode) + ' · ' + Math.min(saved.index + 1, saved.target) + '/' + saved.target + '</button>' + (saved.course !== c ? '<button class="btn" data-act="start" data-mode="run">New ' + p.code + ' run</button>' : '') : '<button class="btn primary" data-act="start" data-mode="run">Begin run · ~25 min</button>') +
+      '<button class="btn" data-act="start" data-mode="boss">Mock exam</button><button class="btn" data-act="go" data-to="brief">Pre-exam brief</button><button class="btn" data-act="go" data-to="map">Blueprint map</button></div>' +
       '</div><div class="exam-rail">' + rail + '</div></section>' +
       '<div class="section-h"><h3>Nemeses</h3><span class="spacer"></span><button class="btn small ghost" data-act="go" data-to="beasts">Bestiary</button></div>' + beasts +
       '<div class="section-h"><h3>How a run works</h3><span class="spacer"></span><button class="btn small ghost" data-act="go" data-to="help">Rules</button></div>' +
@@ -183,6 +260,14 @@
       run.limitMs = (p.boss ? p.boss.min : 30) * 60000;
       run.queue = bossQueue(p);
       run.target = run.queue.length;
+    } else if (mode === 'purge') {
+      run.queue = M.activeNemeses(course).sort(() => Math.random() - 0.5).map((n) => {
+        const m = p.misconceptions[n.id];
+        const kcs = (m && m.kcs && m.kcs.length ? m.kcs : [n.kc]).filter((id) => p.kcIndex[id]);
+        return { kc: kcs[Math.floor(Math.random() * kcs.length)] || n.kc, nemesis: n.key, armed: n.id };
+      }).filter((x) => p.kcIndex[x.kc]);
+      if (!run.queue.length) { toast('No active nemeses in ' + p.code + '.'); return; }
+      run.target = run.queue.length;
     } else { run.target = 15; }
     UI.run = run;
     nextEncounter();
@@ -205,16 +290,19 @@
   function nextEncounter() {
     const run = UI.run, p = pack(run.course);
     let spec = null;
+    const later = run.later || [];
+    const dueLater = later.findIndex((x) => x.at <= run.index || run.target - run.index <= later.length);
     if (run.queue.length) spec = run.queue.shift();
-    else if (run.mode === 'drill') spec = { kc: run.filterKc };
-    else if (run.mode === 'run' && p.gauntlets && p.gauntlets.length && (run.index === 5 || run.index === 11) && !run.gauntlet) {
+    else if (run.mode === 'run' && p.gauntlets && p.gauntlets.length && (run.index === 5 || run.index === 11) && !run.gauntlet && run.target - run.index >= 3) {
       const gnt = p.gauntlets[Math.floor(Math.random() * p.gauntlets.length)];
       const kcs = gnt.kcs.slice().sort(() => Math.random() - 0.5).slice(0, 3).filter((id) => M.getKC(id));
       run.gauntlet = { name: gnt.name, n: kcs.length, pos: 0, res: [] };
       run.gauntletIntro = true;
       kcs.slice(1).forEach((kc) => run.queue.push({ kc, gauntlet: true }));
       spec = { kc: kcs[0], gauntlet: true };
-    } else spec = M.pickNext(run.course, { recent: run.recent, cats: run.cats, facedNemeses: run.facedNemeses, index: run.index });
+    } else if (dueLater >= 0) spec = later.splice(dueLater, 1)[0];
+    else if (run.mode === 'drill') spec = { kc: run.filterKc };
+    else spec = M.pickNext(run.course, { recent: run.recent, cats: run.cats, facedNemeses: run.facedNemeses, index: run.index });
     const item = M.makeItem(spec.kc, null, { armed: spec.armed });
     const st = M.state().kc[spec.kc];
     const showTriage = !!item.triage && run.mode !== 'boss' && !spec.gauntlet && (item.cat === 'L' || !st || st.n < 2 || Math.random() < 0.35);
@@ -227,6 +315,7 @@
   function renderRun() {
     const run = UI.run; if (!run) return renderHome();
     const p = pack(run.course); setHue(run.course);
+    if (run.marking) return '<div class="hud"><span class="chip c">' + p.code + '</span><span class="chip">Mock exam · ' + (run.sealed || []).length + '/' + run.target + ' handed in</span><span class="spacer"></span></div>' + renderMarking();
     const cur = run.cur, it = cur.item;
     const kc = M.getKC(it.kc);
     const elapsed = Date.now() - run.started;
@@ -236,9 +325,9 @@
     const catName = { C: 'Conceptual', S: 'Short numerical', L: 'Long numerical' }[it.cat] || it.cat;
     const nem = cur.spec.nemesis && M.state().nemeses[cur.spec.nemesis];
     const nemMisc = nem && M.getMisc(nem.course, nem.id);
-    let html = '<div class="hud"><span class="chip c hide-sm">' + p.code + '</span><span class="chip">' + (run.mode === 'boss' ? 'Mock exam' : run.mode === 'drill' ? 'Drill' : 'Run') + ' ' + Math.min(run.index + 1, run.target) + '/' + run.target + '</span>' +
+    let html = '<div class="hud"><span class="chip c hide-sm">' + p.code + '</span><span class="chip">' + (run.mode === 'boss' ? 'Mock exam' : run.mode === 'drill' ? 'Drill' : run.mode === 'purge' ? 'Last call' : 'Run') + ' ' + Math.min(run.index + 1, run.target) + '/' + run.target + '</span>' +
       '<div class="prog"><i id="progbar" style="width:' + shownPct + '%" data-to="' + pct + '"></i></div><span class="timer' + (run.limitMs && run.limitMs - elapsed < 5 * 60000 ? ' warn' : '') + '" id="timer">' + (run.limitMs ? fmtClock(run.limitMs - elapsed) : fmtClock(elapsed)) + '</span>' +
-      '<div class="insight"><small>Insight</small><span id="ins" data-to="' + Math.round(run.insight) + '">' + Math.round(shownIns) + '</span></div>' + (p.sheet ? '<button class="btn small" data-act="sheet" title="Formula sheet (F)">Sheet</button>' : '') + '<button class="btn small ghost" data-act="endrun">End</button></div>';
+      (run.mode === 'boss' ? '<div class="insight" title="Bets are sealed until the end"><small>Sealed</small><span>' + (run.sealed || []).length + '</span></div>' : '<div class="insight"><small>Insight</small><span id="ins" data-to="' + Math.round(run.insight) + '">' + Math.round(shownIns) + '</span></div>') + (p.sheet ? '<button class="btn small" data-act="sheet" title="Formula sheet (F)">Sheet</button>' : '') + '<button class="btn small ghost" data-act="endrun">End</button></div>';
     if (run.gauntlet && (cur.spec.gauntlet || cur.phase === 'gfb')) {
       html += '<div class="gauntlet-banner"><b>Gauntlet · ' + esc(run.gauntlet.name) + '</b><span class="muted" style="font-size:13px">Three look-alikes. No feedback until all three are in.</span><span class="spacer"></span><span class="pips">' + Array.from({ length: run.gauntlet.n }, (_, i) => '<i class="' + (i < run.gauntlet.res.length ? 'f' : '') + (i === run.gauntlet.res.length - 1 ? ' new' : '') + '"></i>').join('') + '</span></div>';
     }
@@ -247,6 +336,7 @@
     html += '<div class="meta"><span class="chip">' + esc(catName) + '</span><span class="chip">' + esc((p.topics && p.topics[kc.topic]) || kc.topic) + '</span><span class="chip">' + esc(kc.name) + '</span>' +
       (nem ? '<span class="chip nem">Ambush · ' + esc(nemMisc ? nemMisc.name : nem.id) + '</span>' : '') +
       (cur.spec.redeem ? '<span class="chip amber">Redemption · win back ' + Math.round(cur.spec.redeem.refund) + '</span>' : '') +
+      (cur.spec.retry ? '<span class="chip amber">Second look · new numbers</span>' : '') +
       (it.source ? '<span class="chip ok" title="Matches instructor material">' + esc(it.source) + '</span>' : '') + '</div>';
     if (nem) html += '<div class="flavor">' + esc(nemMisc ? nemMisc.name : '') + ' is back. Last time: “' + esc(nemMisc ? nemMisc.tell : '') + '” Don’t feed it.</div>';
     html += '<div class="prompt">' + it.prompt + '</div></div><div class="enc-a">';
@@ -261,8 +351,8 @@
     if (cur.phase !== 'triage') html += renderBet(cur);
     if (cur.phase === 'answer' || cur.phase === 'self' || cur.phase === 'fb') html += renderSteps(cur);
     if (cur.phase === 'answer') {
-      html += '<div class="foot"><button class="btn primary" data-act="submit">Submit <span class="kbd">Enter</span></button>' +
-        (it.triage && !cur.triage ? '<button class="btn small ghost" data-act="hint">Hint (counts as assisted)</button>' : '') +
+      html += '<div class="foot"><button class="btn primary" data-act="submit">' + (run.mode === 'boss' ? 'Hand in' : 'Submit') + ' <span class="kbd">Enter</span></button>' +
+        (it.triage && !cur.triage && run.mode !== 'boss' ? '<button class="btn small ghost" data-act="hint">Hint (counts as assisted)</button>' : '') +
         (run.mode !== 'boss' ? '<button class="btn small ghost" data-act="giveup">Show solution</button>' : '') + '</div>';
     }
     if (cur.phase === 'self') html += renderSelfMark(cur);
@@ -382,7 +472,8 @@
     } else if (!r.ok && !r.revealed && it.steps.some((s) => s.kind !== 'text')) {
       h += '<p class="muted" style="font-size:13px">Unrecognized error — logged for review. Compare your paper line by line with the solution.</p>';
     }
-    if (r.hyper) h += '<div class="hyper"><b>Hypercorrection</b> — a confident error is the best moment to fix a belief. Study the contrast below. A fresh variant comes next: solve it and win back ' + Math.round(r.hyper) + '.</div>';
+    if (r.hyper) h += '<div class="hyper"><b>Hypercorrection</b> — a confident error is the best moment to fix a belief. Study the contrast below. A fresh variant returns in a few problems — after a short gap, so you must recall the fix, not copy it. Solve it and win back ' + Math.round(r.hyper) + '.</div>';
+    else if (r.retry) h += '<p class="dim" style="font-size:13.5px">↻ A new version of this problem returns in a few items. Getting it right after a gap is what makes the fix stick.</p>';
     (r.events || []).forEach((e) => { h += '<p class="dim" style="font-size:13.5px">' + e + '</p>'; });
     h += '<details class="sol" ' + (!r.ok || r.revealed ? 'open' : '') + '><summary>Worked solution</summary>' + it.solution + '</details>';
     h += '<div class="foot"><button class="btn primary" data-act="next" id="nextbtn">' + (UI.run.index + 1 >= UI.run.target && !UI.run.queue.length ? 'Debrief' : 'Next') + ' <span class="kbd">Enter</span></button><button class="btn small ghost" data-act="dispute">Dispute this item</button></div></div>';
@@ -430,14 +521,23 @@
       }
     }
     M.sfx('submit');
+    if (run.mode === 'boss') { sealMock(); return; }
     if (cur.item.steps.some((s) => s.kind === 'text' || s.kind === 'tf')) {
       cur.item.steps.forEach((s, i) => { if (s.kind === 'text' && !cur.inputs[i].ticks) cur.inputs[i].ticks = s.ideas.map((idea) => false); });
       cur.phase = 'self'; saveRun(); render(); return;
     }
     resolve(false);
   }
-  function resolve(revealed) {
-    const run = UI.run, cur = run.cur, it = cur.item;
+  // What the student entered, as text, for review screens.
+  function youText(s, inp) {
+    if (s.kind === 'choice') return inp.choice != null ? s.options[inp.choice] : '—';
+    if (s.kind === 'tf') return (inp.choice == null ? '—' : inp.choice ? 'True' : 'False') + (inp.reason ? ' — ' + esc(inp.reason) : '');
+    if (s.kind === 'text') return esc(inp.value || '—');
+    return esc(inp.value || '—') + (inp.unit ? ' ' + esc(inp.unit) : '');
+  }
+  // Grade one item and apply every model update (mastery, bets, nemeses). Used by runs and by mock-exam scoring.
+  function gradeAndRecord(run, cur, revealed) {
+    const it = cur.item;
     cur.results = it.steps.map((s, i) => (revealed ? { correct: false, parts: [], kind: s.kind } : M.gradeStep(s, cur.inputs[i])));
     const ok = !revealed && cur.results.every((r) => r.correct);
     const nStep = it.steps.length;
@@ -453,16 +553,13 @@
     const C = M.CHIPS[cur.chips || 1];
     let delta = revealed ? 0 : ok ? C.win : C.lose;
     if (cur.assisted && ok) delta = Math.round(delta * 0.5);
-    let refund = 0;
-    if (ok && cur.spec.redeem) refund = cur.spec.redeem.refund;
+    const refund = ok && cur.spec.redeem ? cur.spec.redeem.refund : 0;
     const outcome = { ok, revealed, delta, refund, pts, trap, events: [] };
     run.insight += delta + refund;
-    // model updates
     const ev = M.recordAttempt(it.kc, { correct: ok, chips: cur.chips, assisted: cur.assisted, revealed, surface: it.surface });
     if (!revealed) M.recordBet(it.course, it.kc, cur.chips || 1, ok);
     if (ev.delayed && ok) outcome.events.push('Delayed success — this counts fully toward mastery.');
     if (ev.novel && ok) outcome.events.push('Novel surface solved — transfer evidence logged.');
-    // nemeses
     let overlay = null;
     if (!ok && trap && !revealed) {
       const r = M.spawnOrFeedNemesis(it.course, trap.id, it.kc, it.surface);
@@ -487,15 +584,31 @@
       M.state().unknownErrors.push({ t: Date.now(), kc: it.kc, seed: it.seed, inputs: cur.inputs });
       if (M.state().unknownErrors.length > 300) M.state().unknownErrors.shift();
     }
-    // hypercorrection
-    if (!ok && !revealed && (cur.chips === 3 || (cur.chips === 2 && trap)) && run.mode !== 'boss' && !cur.spec.gauntlet) {
-      const refundAmt = Math.abs(delta) * 0.7;
-      outcome.hyper = refundAmt;
-      run.queue.unshift({ kc: it.kc, redeem: { refund: refundAmt, chips: 0 } });
+    const review = it.steps.map((s, i) => ({ label: s.label || 'Answer', you: s.kind === 'text' ? '' : youText(s, cur.inputs[i]), key: s.kind === 'text' ? '' : fmtAns(s), ok: !!(cur.results[i] && cur.results[i].correct) }));
+    run.hist.push({ kc: it.kc, cat: it.cat, ok, chips: cur.chips, delta: delta + refund, pts, max: it.points, trap: trap && trap.id, revealed, prompt: it.prompt, solution: it.solution, surface: it.surface, gauntlet: !!cur.spec.gauntlet, nemesis: cur.spec.nemesis, retry: !!(cur.spec.retry || cur.spec.redeem), review });
+    run.recent.push(it.kc); run.cats.push(it.cat);
+    return { outcome, overlay, delta, refund, trap, ok };
+  }
+
+  function resolve(revealed) {
+    const run = UI.run, cur = run.cur, it = cur.item;
+    if (run.mode === 'boss') return; // mock exams are graded only at the end (see scoreMock)
+    const g = gradeAndRecord(run, cur, revealed);
+    const { outcome, delta, refund, trap, ok } = g;
+    let overlay = g.overlay;
+    // Get it wrong → it comes back later this run (successive relearning). Confident errors win chips back.
+    if (!ok && !cur.spec.gauntlet && run.mode !== 'drill') {
+      run.later = run.later || [];
+      if (!revealed && (cur.chips === 3 || (cur.chips === 2 && trap))) {
+        const refundAmt = Math.abs(delta) * 0.7;
+        outcome.hyper = refundAmt;
+        run.later.push({ kc: it.kc, redeem: { refund: refundAmt, chips: 0 }, at: run.index + 3 });
+      } else if (!cur.spec.retry && !cur.spec.redeem) {
+        outcome.retry = true;
+        run.later.push({ kc: it.kc, retry: true, at: run.index + 4 });
+      }
     }
     cur.outcome = outcome;
-    run.hist.push({ kc: it.kc, cat: it.cat, ok, chips: cur.chips, delta: delta + refund, pts, max: it.points, trap: trap && trap.id, revealed, prompt: it.prompt, solution: it.solution, surface: it.surface, gauntlet: !!cur.spec.gauntlet, nemesis: cur.spec.nemesis });
-    run.recent.push(it.kc); run.cats.push(it.cat);
     M.save();
     // gauntlet: hide feedback until batch complete
     if (cur.spec.gauntlet && run.gauntlet) {
@@ -510,9 +623,73 @@
       } else { nextEncounter(); }
       saveRun(); render(); return;
     }
-    if (run.mode === 'boss') { advanceIndex(); if (run.index >= run.target) finishRun(); else { nextEncounter(); saveRun(); render(); scrollTo({ top: 0 }); } return; }
     cur.phase = 'fb';
     saveRun();
+    resolveFx(cur, outcome, overlay, revealed, ok, trap, refund);
+  }
+  // ---------- mock exam: sealed answers, graded only after pencils-down ----------
+  function sealMock() {
+    const run = UI.run, cur = run.cur;
+    run.sealed = run.sealed || [];
+    run.sealed.push({ item: cur.item, spec: cur.spec, chips: cur.chips || 1, inputs: cur.inputs, assisted: false });
+    advanceIndex();
+    if (run.index >= run.target) { startMarking('done'); return; }
+    nextEncounter(); saveRun(); render(); scrollTo({ top: 0 }); focusFirst();
+  }
+  function startMarking(why) {
+    const run = UI.run; if (!run || run.mode !== 'boss' || run.marking) return;
+    run.sealed = run.sealed || [];
+    // Anything not handed in scores zero, like a real exam.
+    const left = [];
+    if (run.cur && run.cur.phase !== 'mark' && run.sealed.length < run.target) left.push(run.cur.item);
+    run.queue.forEach((sp) => { try { left.push(M.makeItem(sp.kc)); } catch (e) { /* ignore */ } });
+    run.queue = [];
+    run.unanswered = left.map((it) => ({ kc: it.kc, cat: it.cat, points: it.points, prompt: it.prompt, solution: it.solution }));
+    run.marking = why || 'done';
+    run.cur = { phase: 'mark', item: null, spec: {}, inputs: [] };
+    const needsMarking = run.sealed.some((c) => c.item.steps.some((st) => st.kind === 'text' || st.kind === 'tf'));
+    if (!needsMarking) { scoreMock(); return; }
+    saveRun(); UI.screen = 'run'; render(); scrollTo({ top: 0 });
+    if (why === 'time') { M.sfx('chime'); toast('Time. Pencils down.', 2400); }
+  }
+  function ideaList(s, inp, attrs) {
+    return '<div class="ideas">' + s.ideas.map((idea, k) => {
+      const mention = M.ideaMentioned(inp.value, idea);
+      const ticked = inp.ticks && inp.ticks[k];
+      const flag = ticked && mention === false ? '<span class="flag">⚠ Your answer doesn’t use the expected wording. Sure you covered it?</span>' : '';
+      return '<label class="idea ' + (mention ? 'has' : '') + '"><input type="checkbox" ' + attrs + ' data-step="' + s._i + '" data-k="' + k + '" ' + (ticked ? 'checked' : '') + '><span>' + esc(idea.text) + flag + '</span></label>';
+    }).join('') + '</div>';
+  }
+  function renderMarking() {
+    const run = UI.run;
+    let h = '<article class="card enc"><div class="kicker">' + (run.marking === 'time' ? 'Time is up' : 'Pencils down') + ' · self-marking</div><h2 style="margin:6px 0 8px">Mark your written answers</h2>' +
+      '<p class="muted" style="font-size:13.5px;margin:0 0 12px">Numbers are graded automatically. For each written answer, tick only the ideas you actually wrote. A ⚠ appears when your wording does not back a tick. Nothing is scored until you press Score exam.</p>';
+    run.sealed.forEach((c, si) => {
+      if (!c.item.steps.some((st) => st.kind === 'text' || st.kind === 'tf')) return;
+      h += '<div class="stepres"><div class="dim" style="font-size:14px;margin-bottom:6px"><b>' + (si + 1) + '.</b> ' + c.item.prompt + '</div>';
+      c.item.steps.forEach((st, i) => {
+        const inp = c.inputs[i] || (c.inputs[i] = {});
+        if (st.kind === 'text') {
+          if (!inp.ticks) inp.ticks = st.ideas.map(() => false);
+          h += '<div class="you">You wrote: ' + esc(inp.value || '—') + '</div>' + ideaList(Object.assign({ _i: i }, st), inp, 'data-act="mtick" data-s="' + si + '"') + '<div class="model">' + esc(st.model) + '</div>';
+        } else if (st.kind === 'tf') {
+          h += '<div class="you">You: ' + youText(st, inp) + '</div><div class="model"><b>Key: ' + (st.answer ? 'True' : 'False') + '.</b> ' + st.reason + '</div><label class="idea"><input type="checkbox" data-act="mreason" data-s="' + si + '" data-step="' + i + '" ' + (inp.reasonOk ? 'checked' : '') + '><span>My reason makes the same point (or gives a valid counterexample).</span></label>';
+        }
+      });
+      h += '</div>';
+    });
+    h += '<div class="foot"><button class="btn primary" data-act="mscore">Score exam</button></div></article>';
+    return h;
+  }
+  function scoreMock() {
+    const run = UI.run;
+    (run.sealed || []).forEach((c) => gradeAndRecord(run, { item: c.item, spec: c.spec || {}, chips: c.chips, inputs: c.inputs, assisted: false }, false));
+    (run.unanswered || []).forEach((u) => run.hist.push({ kc: u.kc, cat: u.cat, ok: false, chips: 0, delta: 0, pts: 0, max: u.points, revealed: true, skipped: true, prompt: u.prompt, solution: u.solution, review: [] }));
+    M.save();
+    finishRun();
+  }
+
+  function resolveFx(cur, outcome, overlay, revealed, ok, trap, refund) {
     render();
     const big = cur.chips === 3;
     M.sfx(revealed ? 'reveal' : ok ? (big ? 'win3' : 'win') : big || trap ? 'lose3' : 'lose', cur.chips);
@@ -562,7 +739,7 @@
   function finishRun() {
     const run = UI.run;
     run.ended = Date.now();
-    const summary = { t: run.started, end: run.ended, course: run.course, mode: run.mode, n: run.hist.length, ok: run.hist.filter((h) => h.ok).length, insight: Math.round(run.insight), pts: run.hist.reduce((s, h) => s + h.pts, 0), max: run.hist.reduce((s, h) => s + h.max, 0), brier: M.brier(run.hist.filter((h) => !h.revealed).map((h) => ({ chips: h.chips || 1, ok: h.ok ? 1 : 0 }))) };
+    const summary = { t: run.started, end: run.ended, course: run.course, mode: run.mode, n: run.hist.length, ok: run.hist.filter((h) => h.ok).length, insight: Math.round(run.insight), pts: run.hist.reduce((s, h) => s + h.pts, 0), max: run.hist.reduce((s, h) => s + h.max, 0), brier: M.brier(run.hist.filter((h) => !h.revealed && h.chips).map((h) => ({ chips: h.chips || 1, ok: h.ok ? 1 : 0 }))) };
     S().runs.push(summary); M.save();
     UI.debrief = { run, summary };
     UI.run = null; saveRun();
@@ -590,7 +767,7 @@
     const { run, summary } = d; setHue(run.course);
     const p = pack(run.course);
     const mins = Math.round((summary.end - summary.t) / 60000);
-    const bets = run.hist.filter((h) => !h.revealed).map((h) => ({ chips: h.chips || 1, ok: h.ok ? 1 : 0 }));
+    const bets = run.hist.filter((h) => !h.revealed && h.chips).map((h) => ({ chips: h.chips || 1, ok: h.ok ? 1 : 0 }));
     const cal = M.calibrationTable(bets);
     const allB = M.brier(S().bets.filter((b) => b.course === run.course));
     const touched = Array.from(new Set(run.hist.map((h) => h.kc)));
@@ -619,7 +796,11 @@
         (nextDue ? '<p class="dim">Next ambush: ' + (nextDue <= now ? 'ready now' : 'in ' + fmtDur(nextDue - now)) + '. Sleep counts — morning rechecks are the strongest evidence.</p>' : '') + '</div>';
     }
     if (run.mode === 'boss') {
-      h += '<div class="section-h"><h3>Review every item</h3></div>' + run.hist.map((x, i) => '<div class="card pad" style="margin-bottom:10px"><div class="row"><b>' + (i + 1) + '. ' + esc(M.getKC(x.kc).name) + '</b><span class="spacer"></span><span class="chip">' + x.pts.toFixed(1) + '/' + x.max + '</span><span class="rb ' + (x.ok ? 'y' : 'n') + '">' + (x.ok ? '✓' : '✗') + '</span></div><div class="dim" style="font-size:14px;margin-top:6px">' + x.prompt + '</div><details class="sol"><summary>Solution</summary>' + x.solution + '</details></div>').join('');
+      const unanswered = run.hist.filter((x) => x.skipped).length;
+      h += '<div class="section-h"><h3>Review every item</h3>' + (unanswered ? '<span class="chip nem">' + unanswered + ' not handed in</span>' : '') + '</div>' + run.hist.map((x, i) => '<div class="card pad review-item" style="margin-bottom:10px"><div class="row"><b>' + (i + 1) + '. ' + esc(M.getKC(x.kc).name) + '</b><span class="spacer"></span>' + (x.skipped ? '<span class="chip">not reached</span>' : '<span class="chip">' + M.CHIPS[x.chips || 1].name + '</span>') + '<span class="chip">' + x.pts.toFixed(1) + '/' + x.max + '</span><span class="rb ' + (x.ok ? 'y' : 'n') + '">' + (x.ok ? '✓' : '✗') + '</span></div><div class="dim" style="font-size:14px;margin-top:6px">' + x.prompt + '</div>' +
+        (x.review || []).filter((r) => r.you || r.key).map((r) => '<div class="stepres"><div class="row"><b style="font-size:13px">' + esc(r.label) + '</b><span class="spacer"></span><span class="rb ' + (r.ok ? 'y' : 'n') + '">' + (r.ok ? '✓' : '✗') + '</span></div><div class="you">You: ' + r.you + '</div>' + (r.ok ? '' : '<div class="ans">Key: ' + r.key + '</div>') + '</div>').join('') +
+        (x.trap ? '<div class="muted" style="font-size:12.5px;color:#ff8fa3">Matched a known error: ' + esc((M.getMisc(run.course, x.trap) || {}).name || x.trap) + '</div>' : '') +
+        '<details class="sol" ' + (x.ok ? '' : 'open') + '><summary>Worked solution</summary>' + x.solution + '</details></div>').join('');
     }
     h += '<div class="foot"><button class="btn primary" data-act="start" data-mode="run">Another run</button><button class="btn" data-act="go" data-to="home">Home</button><button class="btn ghost" data-act="go" data-to="map">Map</button></div>';
     return h;
@@ -699,7 +880,7 @@
 
   // ---------- events ----------
   // acts that make their own sound (or none)
-  const QUIET = new Set(['bet', 'choose', 'submit', 'score', 'giveup', 'start', 'resume', 'course', 'sheet', 'triage-reveal', 'set', 'vol', 'tick', 'reasonok', 'course-sel', 'import', 'triage-mark', 'drill']);
+  const QUIET = new Set(['coach-go', 'bet', 'choose', 'submit', 'score', 'giveup', 'start', 'resume', 'course', 'sheet', 'triage-reveal', 'set', 'vol', 'tick', 'reasonok', 'course-sel', 'import', 'triage-mark', 'drill']);
   function onClick(e) {
     if (UI.audioOpen && !e.target.closest('.audiowrap')) { UI.audioOpen = false; const pop = $('#audiopop'); if (pop) pop.hidden = true; const sb = $('#soundbtn'); if (sb) sb.setAttribute('aria-expanded', 'false'); }
     const el = e.target.closest('[data-act]');
@@ -719,7 +900,12 @@
       case 'start': M.sfx('start'); startRun(UI.debrief && UI.screen === 'debrief' ? UI.debrief.run.course : selCourse(), el.dataset.mode); break;
       case 'resume': M.sfx('start'); UI.run = loadSavedRun(); if (UI.run) { S().settings.course = UI.run.course; UI.screen = 'run'; } render(); break;
       case 'drill': M.sfx('start'); startRun(selCourse(), 'drill', { kc: el.dataset.kc, n: 5 }); break;
-      case 'endrun': if (run && run.hist.length) finishRun(); else { UI.run = null; saveRun(); go('home'); } break;
+      case 'endrun':
+        if (run && run.mode === 'boss' && !run.marking && (run.sealed || []).length) {
+          dialog({ title: 'Hand in the exam now?', body: 'Items you have not handed in score zero. You then mark your written answers and see your results.', ok: 'Hand in' }).then((v) => { if (v) startMarking('early'); });
+        } else if (run && run.mode === 'boss' && run.marking) scoreMock();
+        else if (run && run.hist.length) finishRun(); else { UI.run = null; saveRun(); go('home'); }
+        break;
       case 'triage-reveal': run.cur.triage = 'shown'; M.sfx('reveal'); saveRun(); render(); break;
       case 'triage-mark': M.sfx(el.dataset.v === '1' ? 'pip' : 'ui', 2); run.cur.triage = el.dataset.v === '1' ? 'hit' : 'miss'; run.cur.phase = 'bet'; saveRun(); render(); focusFirst(); break;
       case 'bet': {
@@ -742,6 +928,19 @@
         if (!warn && fl) fl.remove();
         break;
       }
+      case 'mtick': {
+        const c = run.sealed[+el.dataset.s], i = +el.dataset.step, k = +el.dataset.k;
+        c.inputs[i].ticks[k] = el.checked; saveRun();
+        const lab = el.closest('.idea'); const idea = c.item.steps[i].ideas[k];
+        let fl = lab.querySelector('.flag'); const warn = el.checked && M.ideaMentioned(c.inputs[i].value, idea) === false;
+        if (warn && !fl) { fl = document.createElement('span'); fl.className = 'flag'; fl.textContent = '⚠ Your answer doesn’t use the expected wording. Sure you covered it?'; lab.lastElementChild.appendChild(fl); }
+        if (!warn && fl) fl.remove();
+        break;
+      }
+      case 'mreason': { const c = run.sealed[+el.dataset.s]; c.inputs[+el.dataset.step].reasonOk = el.checked; saveRun(); break; }
+      case 'mscore': M.sfx('submit'); scoreMock(); break;
+      case 'coach-go': S().settings.course = el.dataset.id; M.save(); M.sfx('start'); startRun(el.dataset.id, el.dataset.mode); break;
+      case 'print': $$('details').forEach((d) => { d.open = true; }); window.print(); break;
       case 'reasonok': { const i = +el.dataset.step; run.cur.inputs[i].reasonOk = el.checked; saveRun(); break; }
       case 'score': resolve(false); break;
       case 'next': proceed(); break;
@@ -872,7 +1071,6 @@
     requestAnimationFrame(stepF);
   }
   function updateMood() {
-    if (!M.audio) return;
     let scene = 'home', course = selCourse(), ambush = false;
     if (UI.screen === 'run' && UI.run) {
       const run = UI.run, ph = run.cur.phase;
@@ -880,7 +1078,8 @@
       if (ph === 'fb' || ph === 'gfb') scene = 'feedback';
       else { scene = run.mode === 'boss' ? 'boss' : 'solve'; ambush = !!run.cur.spec.nemesis; }
     } else if (UI.screen === 'debrief' && UI.debrief) { scene = 'debrief'; course = UI.debrief.run.course; }
-    M.audio.setMood({ scene, course, ambush });
+    M.scopeCalm = scene === 'solve' || scene === 'boss';
+    if (M.audio) M.audio.setMood({ scene, course, ambush });
   }
   function afterRender(entering) {
     applySettings();
@@ -932,7 +1131,7 @@
     if (UI.run.limitMs) {
       const left = UI.run.limitMs - el;
       if (left < 5 * 60000) t.classList.add('warn');
-      if (left <= 0) t.style.color = 'var(--bad)';
+      if (left <= 0) { t.style.color = 'var(--bad)'; if (UI.screen === 'run' && !UI.run.marking && UI.run.mode === 'boss') { startMarking('time'); return; } }
       const marks = UI.run.chimes || (UI.run.chimes = {});
       [[5 * 60000, '5'], [60000, '1'], [0, '0']].forEach(([ms, k]) => { if (left <= ms && left > ms - 5000 && !marks[k]) { marks[k] = 1; M.sfx('chime'); if (k !== '0') toast(k + ' minute' + (k === '1' ? '' : 's') + ' left', 1800); } });
     }

@@ -72,12 +72,15 @@
     document.addEventListener('visibilitychange', () => { running = !document.hidden; if (running) requestAnimationFrame(frame); });
     function frame(now) {
       if (!running) return;
-      if (now - last < 40) { requestAnimationFrame(frame); return; }
-      last = now; t += 0.012;
+      // While a problem is on screen the trace nearly freezes: peripheral motion competes for attention
+      // (same reason the music drops its melody). It also saves battery.
+      const calm = M.scopeCalm || !M.motionOn();
+      if (now - last < (calm ? 250 : 40)) { requestAnimationFrame(frame); return; }
+      last = now; t += calm ? 0.0025 : 0.012;
       const raw = M.audio ? M.audio.level() : 0;
       lvl += (raw - lvl) * 0.25; kick *= 0.9;
       const gainA = 0.85 + Math.min(2.2, lvl * 16) + kick;
-      const hue = getComputedStyle(document.body).getPropertyValue('--hue') || 172;
+      const hue = document.body.style.getPropertyValue('--hue') || 172;
       g.clearRect(0, 0, w, h);
       for (let k = 0; k < 3; k++) {
         g.beginPath();

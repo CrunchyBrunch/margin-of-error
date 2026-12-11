@@ -133,7 +133,7 @@
     six_band: { name: 'The Six-Band Sage', tell: 'Puts 125 Hz or 4 kHz into the NRC, or forgets to round to 0.05.', fix: 'NRC = mean of α at 250, 500, 1k, 2k Hz, rounded to the nearest 0.05.', kcs: ['ae309.t3_nrc'] },
     area_averager: { name: 'The Area Averager', tell: 'Averages TL values instead of transmission coefficients.', fix: 'Convert each TL to τ = 10^(−TL/10), area-weight τ, then TL = 10 log(ΣS / ΣτS). The weak element dominates.', kcs: ['ae309.t5_comp'] },
     nr_impostor: { name: 'The NR Impostor', tell: 'Treats NR as TL, or flips the 10 log(S_W/A_RR) correction.', fix: 'TL = NR + 10 log(S_W / A_RR). NR depends on the receiving room; TL is a property of the partition.', kcs: ['ae309.t5_meas'] },
-    sign_flip: { name: 'The Mirror', tell: 'Flips the sign in τ = 10^(−TL/10).', fix: 'τ is between 0 and 1, so τ = 10^(−TL/10). TL = 10 log(1/τ) is positive.', kcs: ['ae309.t5_tltau'] },
+    sign_flip: { name: 'The Mirror', tell: 'Flips a sign: τ = 10^(+TL/10), or subtracts the A-weighting correction instead of adding it.', fix: 'τ is between 0 and 1, so τ = 10^(−TL/10). TL = 10 log(1/τ) is positive. A-weighting: ADD the signed table value, L_A = L + A (e.g. 125 Hz: L − 16.1).', kcs: ['ae309.t5_tltau', 'ae309.t1_dbadd'] },
     half_mass: { name: 'The Half-Mass', tell: 'Expects +3 dB per doubling of mass (10 log).', fix: 'Mass law has 20 log m_s: doubling mass, thickness or frequency gives +6 dB.', kcs: ['ae309.t5_mass'] },
     surplus_counter: { name: 'The Surplus Counter', tell: 'Counts surpluses as credits, or forgets the 8 dB single-deficiency rule.', fix: 'Only points BELOW the contour count. Sum ≤ 32 dB AND no single deficiency > 8 dB. STC = contour value at 500 Hz.', kcs: ['ae309.t5_stc'] },
     one_band_oracle: { name: 'The One-Band Oracle', tell: 'Reads NC from one band (often 1 kHz) or from the loudest dB value.', fix: 'Plot all bands; NC = the highest curve any point reaches (tangent method), interpolating between 5-dB curves.', kcs: ['ae309.t6_nc'] },
@@ -189,7 +189,7 @@
       steps: [
         num({ label: 'f_lower', answer: lo, units: units(U.Hz, [U.s, U.m]), traps: [{ id: 'wrong_a', value: flower(fc, aw) }, { id: 'wrong_a', value: fc / Math.pow(2, 1 / a) }] }),
         num({ label: 'f_upper', answer: hi, units: units(U.Hz, [U.s, U.m]), traps: [{ id: 'wrong_a', value: fupper(fc, aw) }, { id: 'wrong_a', value: fc * Math.pow(2, 1 / a) }] }),
-        num({ label: 'Bandwidth', answer: hi - lo, units: units(U.Hz, [U.s, U.m]), traps: [{ id: 'wrong_a', value: fupper(fc, aw) - flower(fc, aw) }] }),
+        num({ label: 'Bandwidth', answer: hi - lo, tol: { rel: 0.02 }, units: units(U.Hz, [U.s, U.m]), traps: [{ id: 'wrong_a', value: fupper(fc, aw) - flower(fc, aw) }] }),
       ],
       solution: eq('a = ' + a + ' (' + (third ? 'one-third' : 'whole') + ' octave)', 'f_lower = f_c / 2^(1/2a) = ' + fc + ' / 2^(1/' + 2 * a + ') = <b>' + plain(lo, 3) + ' Hz</b>', 'f_upper = f_c · 2^(1/2a) = ' + fc + ' · 2^(1/' + 2 * a + ') = <b>' + plain(hi, 3) + ' Hz</b>', 'Δf = f_upper − f_lower = <b>' + plain(hi - lo, 3) + ' Hz</b>') + '<p class="aside">Bandwidth grows with center frequency (constant-percentage bands).</p>' };
   } });
@@ -349,7 +349,7 @@
     () => concept('How are wavelength, frequency and period related? What do we plot to examine each, and what is a pure tone?', [
       { text: 'λ = c / f; c is a property of the medium, not the wave', kw: ['c\\s*/\\s*f', 'speed of sound', 'λ\\s*=', 'lambda'] },
       { text: 'T = 1/f (period, seconds per cycle)', kw: ['1\\s*/\\s*f', 'period'] },
-      { text: 'Pressure vs. distance (snapshot in space) shows λ', kw: ['distance', 'space'] },
+      { text: 'Pressure vs. distance (snapshot in space) shows λ', kw: ['distance', 'space', 'position'] },
       { text: 'Pressure vs. time (waveform) shows the period', kw: ['time', 'waveform'] },
       { text: 'Pure tone = a single frequency (sine wave); spectrum shows one line', kw: ['single', 'one freq', 'sin'] },
     ], 'λ = c/f and T = 1/f, with c set by the medium. Pressure vs. distance shows λ; pressure vs. time (the waveform) shows T. A pure tone is one frequency — a sinusoid (one spike on a frequency spectrum).'),
@@ -373,7 +373,7 @@
     ], 'Contours join levels judged as loud as a 1 kHz tone (phons), measured by listening tests. Hearing is most sensitive near 3–4 kHz because the ear canal resonates like a closed–open tube; least sensitive at low frequencies. At higher phon levels the curves flatten, so the low-frequency penalty is smaller.'),
     () => concept('How is Lp calculated from p_rms, what are its units, and must it be rounded? Does Lp change with distance, and how in the free field?', [
       { text: 'Lp = 10 log(p²_rms/p²_ref) = 20 log(p_rms/p_ref)', kw: ['20 ?log', '10 ?log', 'p_?ref', 'pref'] },
-      { text: 'Units: dB re: 20 µPa', kw: ['20 ?µ', '20 ?u', 'micro', 're:'] },
+      { text: 'Units: dB re: 20 µPa', kw: ['20 ?[µμu]', 'micro', 're:', 're 20', 'pascal'] },
       { text: 'Round to the nearest whole dB (≈1 dB is the smallest audible change)', kw: ['round', 'whole', '1 ?db', 'audible'] },
       { text: 'Lp depends on distance; free field: −6 dB per doubling of distance (inverse square law)', kw: ['6', 'doubl', 'inverse'] },
     ], 'Lp = 20 log(p_rms/p_ref) in dB re: 20 µPa, reported to the nearest whole dB because about 1 dB is the smallest audible change. Lp falls with distance: −6 dB per doubling in the free field.'),
@@ -381,7 +381,7 @@
       { text: 'Sound power is a property of the source (like the heater\'s wattage)', kw: ['property', 'source', 'watt', 'heater'] },
       { text: 'Lw does not change with distance or room', kw: ['not', 'independent', "doesn't", 'does not'] },
       { text: 'Sound pressure is the effect at a point — depends on environment and distance (like room temperature)', kw: ['temperature', 'environment', 'room', 'distance'] },
-      { text: 'Lw in dB re: 10⁻¹² W; manufacturers should give Lw for fair comparison', kw: ['10\\^?-12', '10-12', 'manufactur', 'compar'] },
+      { text: 'Lw in dB re: 10⁻¹² W; manufacturers should give Lw for fair comparison', kw: ['10\\^?-12', '10-12', '10⁻¹²', '1e-12', 'pico', 'manufactur', 'compar'] },
     ], 'Sound power is the source\'s output, like a heater\'s wattage; it does not depend on where you are. Sound pressure is the effect at a location, like the temperature in a room, and depends on distance and surroundings.'),
     () => concept('Define the four sound fields and how sound radiates in each. Where does each appear in a room? Give an example of a place with only a free field, and one with only a diffuse field.', [
       { text: 'Near field: close to the source; pressure and particle velocity not in phase', kw: ['near', 'phase', 'close'] },
@@ -414,7 +414,7 @@
     if (s === 'angle') {
       const th = rng.int(15, 70);
       return { surface: s, cat: 'S', prompt: 'A high-frequency sound strikes a large, smooth, hard wall at <b>' + th + '°</b> from the normal. At what angle from the normal is it reflected?',
-        steps: [{ kind: 'num', label: 'θ_r', answer: th, tol: { abs: 0.5 }, units: units('°', ['rad', 'dB']), traps: [{ id: 'inverter', value: 90 - th }] }],
+        steps: [{ kind: 'num', label: 'θ_r', answer: th, tol: { abs: 0.5 }, units: units('°', ['rad', 'dB']) }],
         solution: '<p>Specular reflection: angle of reflection = angle of incidence = <b>' + th + '°</b> from the normal.</p>' };
     }
     if (s === 'c1') return concept('What type(s) of reflection are possible off a column in the middle of a room, and what property of the sound waves decides which occurs?', [
@@ -439,6 +439,8 @@
     const bands = [125, 250, 500, 1000, 2000, 4000];
     const base = rng.pick([[0.05, 0.2, 0.55, 0.8, 0.9, 0.85], [0.3, 0.25, 0.2, 0.15, 0.1, 0.1], [0.02, 0.06, 0.14, 0.37, 0.6, 0.65], [0.08, 0.27, 0.39, 0.34, 0.48, 0.63], [0.5, 0.75, 0.95, 1.0, 0.95, 0.9]]);
     const a = base.map((v) => Math.max(0.01, Math.min(1.1, +(v + (rng.next() - 0.5) * 0.08).toFixed(2))));
+    // avoid exact x.x25 / x.x75 averages: "nearest 0.05" is then ambiguous (round half up vs. even)
+    if (Math.round((a[1] + a[2] + a[3] + a[4]) * 100) % 20 === 10) a[4] = +(a[4] + (a[4] < 1.1 ? 0.01 : -0.01)).toFixed(2);
     const raw = (a[1] + a[2] + a[3] + a[4]) / 4;
     const nrc = Math.round(raw / 0.05) * 0.05;
     const all6 = Math.round((a.reduce((s, v) => s + v, 0) / 6) / 0.05) * 0.05;
@@ -464,7 +466,7 @@
     const tbl = '<table class="mini"><tr><th>Surface</th><th>S (' + (SI ? 'm²' : 'ft²') + ')</th><th>α</th></tr>' + mats.map((m) => '<tr><td>' + m.n + '</td><td>' + m.S + '</td><td>' + m.a.toFixed(2) + '</td></tr>').join('') + '</table>';
     return { surface: SI ? 'SI' : 'IP', prompt: 'A ' + Lr + ' × ' + Wr + ' × ' + Hr + ' ' + (SI ? 'm' : 'ft') + ' room has the surfaces below (one octave band). Find the total surface absorption and the weighted average absorption coefficient.' + tbl,
       triage: { q: 'Why not average the three α values?', a: 'ᾱ must be area-weighted: ᾱ = Σ αᵢSᵢ / Σ Sᵢ.' },
-      steps: [num({ label: 'A = Σ αᵢSᵢ', answer: A, units: units(SI ? U.msab : U.sab, [SI ? U.sab : U.msab, U.none, SI ? U.m2 : U.ft2]) }),
+      steps: [num({ label: 'A = Σ αᵢSᵢ', answer: A, units: units(SI ? U.msab : U.sab, [SI ? U.sab : U.msab, U.none, SI ? U.m3 : U.ft3]) }),
         { kind: 'num', label: 'ᾱ', answer: ab, tol: { abs: 0.0051 }, units: units(U.none, [U.sab, U.dB, SI ? U.m2 : U.ft2]), traps: [{ id: 'even_handed', value: simple }] }],
       solution: eq('A = Σ αᵢSᵢ = ' + mats.map((m) => m.a.toFixed(2) + '·' + m.S).join(' + ') + ' = <b>' + plain(A, 3) + ' ' + (SI ? 'metric sabins' : 'sabins') + '</b>', 'ᾱ = A / S_T = ' + plain(A, 4) + ' / ' + S + ' = <b>' + ab.toFixed(3) + '</b> (dimensionless)') + '<p class="aside">A simple average (' + simple.toFixed(3) + ') ignores how much area each finish covers.</p>' };
   } });
@@ -478,7 +480,7 @@
     ], 'Porous absorbers (fiberglass, carpet) work at mid–high frequencies; panel absorbers (thin panels over air) at low frequencies; volume/Helmholtz resonators (slotted CMU) in a narrow band around their tuning. Adding absorption in a resonator cavity widens the band it absorbs but reduces the peak.'),
     () => concept('What is the relationship between thickness of a porous absorber and its effectiveness at different frequencies? Why are porous absorbers best at high frequencies? (Hint: kinetic energy, ½mv².)', [
       { text: 'Porous materials absorb the kinetic energy of moving air particles (friction in pores → heat)', kw: ['kinetic', 'friction', 'heat', 'velocity'] },
-      { text: 'Particle velocity is zero at a rigid wall and maximum at λ/4 from it', kw: ['λ/4', 'quarter', 'maximum', 'max'] },
+      { text: 'Particle velocity is zero at a rigid wall and maximum at λ/4 from it', kw: ['λ ?/ ?4', 'lambda ?/ ?4', '1/4', 'quarter', 'maximum', 'max'] },
       { text: 'High frequencies (short λ) reach max velocity inside a thin layer → absorbed well', kw: ['high', 'short'] },
       { text: 'Thicker material (or an air gap behind it) improves low-frequency absorption', kw: ['thick', 'low', 'air gap', 'space'] },
     ], 'Sound is the vibration of air molecules, so the energy to remove is kinetic (½mv²); porous materials convert it to heat by friction. Particle velocity peaks a quarter wavelength from a rigid backing, so a thin layer catches short (high-frequency) waves, while low frequencies need more thickness or an air gap.', { source: 'Final review Q5' }),
@@ -570,7 +572,8 @@
     const P = rtProblem(rng, {});
     const u = P.sys === 'SI' ? { L: 'm', A: U.msab } : { L: 'ft', A: U.sab };
     return { surface: P.sys, prompt: 'A ' + P.Lr + ' × ' + P.Wr + ' × ' + P.Hr + ' ' + u.L + ' room has Σ αᵢSᵢ = <b>' + plain(P.A, 4) + ' ' + (P.sys === 'SI' ? 'metric sabins' : 'sabins') + '</b> at ' + fmtHz(P.band) + '. Find the total absorption A_Total including air.',
-      steps: [num({ label: 'A_Total', answer: P.A + P.air, tol: { rel: 0.004 }, units: units(u.A, [U.none, U.s, P.sys === 'SI' ? U.m3 : U.ft3]), traps: [{ id: 'air_thief', value: P.A }, { id: 'air_thief', value: P.A + P.aa * P.V }] })],
+      steps: [num({ label: '4a_aV', answer: P.air, tol: { rel: 0.02 }, units: units(u.A, [U.none, U.s, P.sys === 'SI' ? U.m3 : U.ft3]), traps: [{ id: 'air_thief', value: P.aa * P.V }, { id: 'wrong_b', value: 4 * AIR[P.sys === 'IP' ? 'SI' : 'IP'][P.band] * P.V }] }),
+        num({ label: 'A_Total', answer: P.A + P.air, tol: { rel: 0.0051 }, units: units(u.A, [U.none, U.s, P.sys === 'SI' ? U.m3 : U.ft3]), traps: [{ id: 'air_thief', value: P.A }, { id: 'air_thief', value: P.A + P.aa * P.V }] })],
       solution: eq('A_Total = Σ αᵢSᵢ + 4a_aV = ' + plain(P.A, 4) + ' + 4·' + sig(P.aa, 3) + '·' + P.V + ' = <b>' + plain(P.A + P.air, 4) + ' ' + (P.sys === 'SI' ? 'metric sabins' : 'sabins') + '</b>') };
   } });
 
@@ -623,7 +626,7 @@
       { text: 'Absorption distributed evenly through the room', kw: ['even', 'uniform', 'distribut'] },
       { text: 'Work for small/medium, simply-proportioned rooms (classrooms), not large halls', kw: ['small', 'medium', 'classroom', 'simple', 'proportion'] },
       { text: 'They ignore where absorbers are placed (edges, spacing)', kw: ['place', 'location', 'position', 'edge', 'arrange'] },
-      { text: 'Sabine for ᾱ < 0.2; Norris–Eyring for ᾱ > 0.2', kw: ['0\\.2'] },
+      { text: 'Sabine for ᾱ < 0.2; Norris–Eyring for ᾱ > 0.2', kw: ['0?\\.2'] },
     ], 'They assume a diffuse field with absorption evenly distributed, so they suit small-to-medium, simply shaped rooms, not concert halls, and they ignore absorber placement. Use Sabine when ᾱ < 0.2 and Norris–Eyring when ᾱ > 0.2.'),
     () => concept('How does excessive reverberation time affect speech intelligibility? Is some reverberation necessary?', [
       { text: 'Late reflections of one syllable overlap and mask the next syllable', kw: ['mask', 'syllable', 'overlap', 'cover'] },
@@ -736,7 +739,7 @@
     const TL = NR + 10 * log10(SW / A);
     const uA = SI ? U.msab : U.sab;
     const steps = [dbStep({ label: 'NR', answer: NR, units: units(U.dB, [U.Lp, U.Lw]) })];
-    if (!given) steps.push(num({ label: 'A_RR', answer: A, units: units(uA, [SI ? U.m2 : U.ft2, U.none, U.s]), traps: [{ id: 'wrong_b', value: ((SI ? 0.049 : 0.16) * V) / RT }] }));
+    if (!given) steps.push(num({ label: 'A_RR', answer: A, units: units(uA, [SI ? U.sab : U.msab, U.none, U.s]), traps: [{ id: 'wrong_b', value: ((SI ? 0.049 : 0.16) * V) / RT }] }));
     steps.push(dbStep({ label: 'TL', answer: TL, units: units(U.dB, [U.Lp, U.Lw, U.none]), traps: [{ id: 'nr_impostor', value: NR }, { id: 'nr_impostor', value: NR - 10 * log10(SW / A) }] }));
     return { surface: given ? 'A-given' : SI ? 'SI' : 'IP', cat: 'L', points: given ? 5 : 8,
       prompt: 'Field TL test between two offices. Average levels: source room <b>L_S = ' + LS + ' dB</b>, receiving room <b>L_R = ' + LR + ' dB</b> (background noise is negligible). The common partition is <b>' + SW + ' ' + (SI ? 'm²' : 'ft²') + '</b>. ' + (given ? 'The receiving room has <b>A_RR = ' + A + ' sabins</b>.' : 'The receiving room volume is <b>' + V + ' ' + (SI ? 'm³' : 'ft³') + '</b> and its measured RT is <b>' + RT.toFixed(2) + ' s</b>. Use Sabine (ᾱ < 0.2) and neglect air absorption.') + ' Find the TL.',
@@ -954,7 +957,7 @@
     () => concept('The NC curves are shaped like which set of curves from Topic 1? How is that relevant to whether dB or dBA should be used to find NC?', [
       { text: 'Equal-loudness contours', kw: ['equal.?loud', 'loudness'] },
       { text: 'The curves already account for hearing sensitivity (allow more low-frequency sound)', kw: ['already', 'account', 'sensitiv', 'built'] },
-      { text: 'So use UNWEIGHTED dB — A-weighting would penalize low frequencies twice', kw: ['unweighted', 'not dba', 'dB not', 'twice', 'double'] },
+      { text: 'So use UNWEIGHTED dB — A-weighting would penalize low frequencies twice', kw: ['unweighted', 'not dba', 'dB not', 'instead of dba', 'a-?weight', 'twice', 'double'] },
     ], 'They follow the equal-loudness contours, so the hearing weighting is built in. Use unweighted octave-band dB; using dBA would apply the weighting twice.', { source: 'Final review Q13a' }),
     () => concept('Why was RC developed, and how is it different from NC?', [
       { text: 'Blazier (1980s): complaints in spaces that met NC but had unbalanced HVAC spectra (rumble/hiss)', kw: ['blazier', 'complain', 'rumble', 'hiss', 'unbalanced'] },
