@@ -78,6 +78,12 @@
     sing_eig: { name: 'The Root-less Singular', tell: 'Reports eigenvalues of AᵀA (or of A) instead of singular values.', fix: 'σᵢ = √λᵢ where λᵢ are the eigenvalues of AᵀA, listed in decreasing order.', kcs: ['math220.svd'] },
     span_dim: { name: 'The Dimension Inflater', tell: 'Counts vectors instead of independent vectors when describing a span.', fix: 'Dimension of a span = number of pivots (independent vectors), not the number of vectors listed.', kcs: ['math220.span', 'math220.rank'] },
     onto_11: { name: 'The Onto/One-to-One Swap', tell: 'Confuses one-to-one with onto.', fix: 'One-to-one ⇔ pivot in every COLUMN (Ax = 0 trivial only). Onto ⇔ pivot in every ROW (columns span the codomain).', kcs: ['math220.onto', 'math220.tf'] },
+    coord_dir: { name: 'The Direction Flipper', tell: 'Multiplies by P_B when solving for coordinates (or by P_B⁻¹ when building x), or reverses the direction of a change-of-coordinates matrix.', fix: 'x = P_B [x]_B, so [x]_B = P_B⁻¹ x. P_{C←B} = C⁻¹B takes B-coordinates to C-coordinates.', kcs: ['math220.coords'] },
+    quad_cross: { name: 'The Cross-Term Copier', tell: 'Puts the full cross-term coefficient in both off-diagonal entries.', fix: 'xᵀAx = Σ aᵢᵢxᵢ² + Σ_{i<j} 2aᵢⱼxᵢxⱼ, so each off-diagonal entry is HALF the cross-term coefficient.', kcs: ['math220.quad'] },
+    quad_diag: { name: 'The Diagonal Judge', tell: 'Classifies a quadratic form from the diagonal entries (or one eigenvalue) instead of all eigenvalues.', fix: 'Definiteness depends on the signs of ALL eigenvalues. For 2×2: det < 0 → indefinite; det > 0 → sign of trace.', kcs: ['math220.quad'] },
+    steady_norm: { name: 'The Unscaled Steady State', tell: 'Gives a null-space vector of P − I without scaling the entries to sum to 1.', fix: 'A steady-state (probability) vector must have entries summing to 1: divide by the sum.', kcs: ['math220.steady'] },
+    fourspace_swap: { name: 'The Subspace Swapper', tell: 'Mixes up Nul A (in ℝⁿ) with Nul Aᵀ (in ℝᵐ), or Row A with Col A.', fix: 'Nul A ⊥ Row A in ℝⁿ (dims n − r, r). Nul Aᵀ ⊥ Col A in ℝᵐ (dims m − r, r).', kcs: ['math220.perp'] },
+    perp_confuse: { name: 'The Perp Dropper', tell: 'Returns W itself (or a subspace of the wrong size) instead of solving w·x = 0 for W⊥.', fix: 'W⊥ = all x with w·x = 0 for each spanning vector w: null space of the matrix whose ROWS are the w. dim W⊥ = n − dim W.', kcs: ['math220.perp'] },
     markov_cols: { name: 'The Transposed Migrator', tell: 'Puts "from" in rows instead of columns of the migration matrix.', fix: 'Column j holds where residents of place j go (each column sums to 1). x₁ = M x₀.', kcs: ['math220.population'] },
   };
 
@@ -503,6 +509,114 @@
       solution: eq('AᵀA = ' + matH(AtA) + ', eigenvalues ' + ls.join(', '), 'σ = <b>' + ls.map((l) => (Number.isInteger(Math.sqrt(l)) ? Math.sqrt(l) : '√' + l)).join(', ') + '</b>') };
   } });
 
+  // ---- Added: coordinates / change of basis (4.4, 4.7), quadratic forms (7.2), steady state (4.9/5.6), orthogonal complements (6.1) ----
+  add({ id: 'math220.coords', topic: '4', name: 'Coordinates & change of basis', weight: 1.1, cat: 'S', family: 'spaces', gen(rng) {
+    const s = rng.pick(['toB', 'toB', 'fromB', 'pchange']);
+    const unim2 = () => { let P; do { P = [[rng.int(-3, 3), rng.int(-3, 3)], [rng.int(-3, 3), rng.int(-3, 3)]]; } while (Math.abs(det(P)) !== 1); return P; };
+    const cols = (P) => T(P);
+    if (s === 'pchange') {
+      let B, C; do { B = unim2(); C = unim2(); } while (JSON.stringify(B) === JSON.stringify(C));
+      const Pc = mul(inv(C), B), Pt = mul(inv(B), C);
+      return { surface: s, points: 8, prompt: 'B = {b₁, b₂} with b₁ = ' + vH(cols(B)[0]) + ', b₂ = ' + vH(cols(B)[1]) + ' and C = {c₁, c₂} with c₁ = ' + vH(cols(C)[0]) + ', c₂ = ' + vH(cols(C)[1]) + ' are bases of ℝ². Find the change-of-coordinates matrix P with [x]<sub>C</sub> = P [x]<sub>B</sub>.',
+        triage: { q: 'Method?', a: 'Row reduce [c₁ c₂ | b₁ b₂] → [I | P]. Equivalently P = C⁻¹B (columns of P are [bⱼ]_C).' },
+        steps: [{ kind: 'mat', label: 'P (B → C)', answer: Pc, display: 'see solution', traps: [{ id: 'coord_dir', value: Pt }] }],
+        solution: eq('Row reduce [c₁ c₂ | b₁ b₂] ~ [I | P]', 'P = ' + matH(Pc) + '   (column j = [bⱼ]<sub>C</sub>; the reverse direction is P⁻¹ = ' + matH(Pt) + ')') };
+    }
+    const n = s === 'toB' ? rng.pick([2, 2, 3]) : 2;
+    const PB = n === 2 ? unim2() : unimod(rng, 3, 4);
+    let c; do { c = Array.from({ length: n }, () => rng.int(-4, 4)); } while (c.every((x) => x === 0));
+    const x = mv(PB, c), bs = cols(PB);
+    const bl = bs.map((b, i) => 'b' + ['₁', '₂', '₃'][i] + ' = ' + vH(b)).join(', ');
+    if (s === 'fromB') return { surface: s, prompt: bl + ' form a basis B of ℝ<sup>' + n + '</sup>, and [x]<sub>B</sub> = ' + vH(c) + '. Find x.', steps: [vecStep({ label: 'x', answer: x, traps: [{ id: 'coord_dir', value: mv(inv(PB), c) }] })],
+      solution: eq('x = c₁b₁ + … = P<sub>B</sub>[x]<sub>B</sub> = ' + matH(PB) + colH(c) + ' = <b>' + vH(x) + '</b>') };
+    return { surface: s + n, points: 7, prompt: bl + ' form a basis B of ℝ<sup>' + n + '</sup>. Find the B-coordinate vector [x]<sub>B</sub> of x = ' + vH(x) + '.', triage: { q: 'Equation?', a: 'Solve x = c₁b₁ + c₂b₂ (+ …), i.e. row reduce [b₁ … | x]. The weights are the coordinates, in order.' },
+      steps: [vecStep({ label: '[x]_B', answer: c, traps: [{ id: 'coord_dir', value: mv(PB, x) }] })],
+      solution: eq('Row reduce [b₁ … | x] ~ [I | c]', '[x]<sub>B</sub> = <b>' + vH(c) + '</b>  (check: ' + vH(c) + ' weights give x)') };
+  } });
+
+  const QCLS = ['positive definite', 'negative definite', 'indefinite', 'positive semidefinite but not positive definite', 'negative semidefinite but not negative definite'];
+  add({ id: 'math220.quad', topic: '7', name: 'Quadratic forms: matrix & classification', weight: 1.1, cat: 'S', family: 'eigen', gen(rng) {
+    const s = rng.pick(['cross', 'cross', 'classify', 'eig']);
+    if (s === 'cross') {
+      const n = rng.pick([2, 3]); const sub = ['₁', '₂', '₃'];
+      const diag = Array.from({ length: n }, () => rng.int(-4, 5)), off = []; const pairs = n === 2 ? [[0, 1]] : [[0, 1], [0, 2], [1, 2]];
+      pairs.forEach(() => off.push(rng.int(-6, 6)));
+      if (off.every((o) => o === 0)) off[0] = rng.nz(-6, 6);
+      const terms = diag.map((d, i) => [d, 'x' + sub[i] + '²']).concat(pairs.map((p, k) => [off[k], 'x' + sub[p[0]] + 'x' + sub[p[1]]]));
+      const poly = terms.filter((t) => t[0]).map((t, i) => { const a = Math.abs(t[0]); return (i === 0 ? (t[0] < 0 ? '−' : '') : (t[0] < 0 ? ' − ' : ' + ')) + (a === 1 ? '' : a) + t[1]; }).join('');
+      const A = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? diag[i] : 0)));
+      const Afull = A.map((r) => r.slice());
+      pairs.forEach((p, k) => { A[p[0]][p[1]] = off[k] / 2; A[p[1]][p[0]] = off[k] / 2; Afull[p[0]][p[1]] = off[k]; Afull[p[1]][p[0]] = off[k]; });
+      return { surface: s + n, points: 7, prompt: 'Find the symmetric matrix A of the quadratic form Q(x) = ' + poly + ', so that Q(x) = xᵀAx.',
+        triage: { q: 'Where do cross terms go?', a: 'Diagonal entries = coefficients of xᵢ². A cross term c·xᵢxⱼ is split evenly: aᵢⱼ = aⱼᵢ = c/2.' },
+        steps: [{ kind: 'mat', label: 'A (symmetric)', answer: A, traps: [{ id: 'quad_cross', value: Afull }] }],
+        solution: eq('A = ' + matH(A), 'Diagonal = coefficients of the squares; each cross-term coefficient is halved and placed in both symmetric positions.') };
+    }
+    const cls = (l1, l2) => { const lo = Math.min(l1, l2), hi = Math.max(l1, l2); return lo > 0 ? 0 : hi < 0 ? 1 : lo < 0 && hi > 0 ? 2 : lo === 0 ? 3 : 4; };
+    if (s === 'classify') {
+      let a, b, d; do { a = rng.int(-3, 4); b = rng.int(-3, 3); d = rng.int(-3, 4); } while (!a && !b && !d);
+      const A = [[a, b], [b, d]], dt = a * d - b * b, tr = a + d;
+      const ans = dt < 0 ? 2 : dt > 0 ? (tr > 0 ? 0 : 1) : (tr > 0 ? 3 : 4);
+      const dg = a > 0 && d > 0 ? 0 : a < 0 && d < 0 ? 1 : 2;
+      return { surface: s, points: 7, prompt: 'Classify the quadratic form Q(x) = xᵀAx for A = ' + matH(A) + '. (Hint: use the sign of det A and of the trace; no need for exact eigenvalues.)',
+        steps: [exprStep({ label: 'det A', answer: dt }), { kind: 'choice', label: 'Q is', options: QCLS, answer: ans, traps: [{ id: 'quad_diag', value: dg }] }],
+        solution: eq('det A = ' + dt + ', trace = ' + tr, 'Eigenvalues have product ' + dt + ' and sum ' + tr + ' → <b>' + QCLS[ans] + '</b>') };
+    }
+    let A = [[1, 2], [2, 1]], l = [3, -1];
+    for (let t = 0; t < 500; t++) {
+      const [p, q] = rng.pick([[1, 1], [1, 2], [2, 1]]), n2 = p * p + q * q, l1 = rng.int(-3, 4), l2 = rng.int(-3, 4); if (l1 === l2) continue;
+      const Ax = [[(l1 * p * p + l2 * q * q) / n2, ((l1 - l2) * p * q) / n2], [((l1 - l2) * p * q) / n2, (l1 * q * q + l2 * p * p) / n2]];
+      if (Ax.flat().every((x) => Math.abs(x - Math.round(x)) < 1e-9)) { A = Ax.map((r) => r.map(clean)); l = [l1, l2]; break; }
+    }
+    const ans = cls(l[0], l[1]);
+    return { surface: s, points: 8, prompt: 'A = ' + matH(A) + ' is symmetric. Find its eigenvalues and classify Q(x) = xᵀAx.',
+      steps: [{ kind: 'set', label: 'Eigenvalues', answer: l }, { kind: 'choice', label: 'Q is', options: QCLS, answer: ans, traps: [{ id: 'quad_diag', value: Math.max(l[0], l[1]) > 0 ? 0 : 1 }] }],
+      solution: eq('det(A − λI) = 0 → λ = ' + l.join(', '), 'Signs of ALL eigenvalues decide: <b>' + QCLS[ans] + '</b>') };
+  } });
+
+  add({ id: 'math220.steady', topic: '5', name: 'Steady-state vector of a stochastic matrix', weight: 1.0, cat: 'S', family: 'apps', gen(rng) {
+    const s = rng.pick(['2x2', '3x3']);
+    let P, q, Pdisp;
+    if (s === '2x2') {
+      const a = rng.int(1, 4), b = rng.int(1, 4), t = (k) => String(k / 10);
+      P = [[1 - a / 10, b / 10], [a / 10, 1 - b / 10]]; Pdisp = [[t(10 - a), t(b)], [t(a), t(10 - b)]]; q = [b, a];
+    } else {
+      const w12 = rng.int(1, 2), w13 = rng.int(1, 2), w23 = rng.int(1, 2), off = [w12 + w13, w12 + w23, w13 + w23];
+      q = off.map((o) => rng.int(Math.max(o, 2), o + 3));
+      const W = [[q[0] - off[0], w12, w13], [w12, q[1] - off[1], w23], [w13, w23, q[2] - off[2]]];
+      P = W.map((r) => r.map((x, j) => x / q[j])); Pdisp = P;
+    }
+    const tot = q.reduce((x, y) => x + y, 0), st = q.map((x) => x / tot);
+    return { surface: s, points: 8, prompt: 'P = ' + matH(Pdisp) + ' is a stochastic matrix (each column sums to 1). Find the steady-state vector q: Pq = q with entries summing to 1.',
+      triage: { q: 'Setup?', a: 'Solve (P − I)q = 0, then scale the solution so its entries add to 1.' },
+      steps: [vecStep({ label: 'q', answer: st, display: vH(st), traps: [{ id: 'steady_norm', value: q }] })],
+      solution: eq('(P − I)q = 0 → q ∝ ' + vH(q), 'Entries sum to ' + tot + ' → q = (1/' + tot + ')' + vH(q) + ' = <b>' + vH(st) + '</b>', 'Check: Pq = q') };
+  } });
+
+  add({ id: 'math220.perp', topic: '6', name: 'Orthogonal complements & the four subspaces', weight: 1.1, cat: 'C', family: 'ortho', gen(rng) {
+    const s = rng.pick(['dims', 'perpid', 'perpid', 'basisperp']);
+    if (s === 'dims') {
+      const m = rng.int(3, 6); let n = rng.int(3, 6); if (n === m) n++; const r = rng.int(1, Math.min(m, n) - 1);
+      return { surface: s, prompt: 'A is <b>' + m + ' × ' + n + '</b> with rank <b>' + r + '</b>. Find dim Nul A, dim Nul Aᵀ, and dim (Row A)<sup>⊥</sup>.',
+        steps: [exprStep({ label: 'dim Nul A', answer: n - r, traps: [{ id: 'fourspace_swap', value: m - r }] }), exprStep({ label: 'dim Nul Aᵀ', answer: m - r, traps: [{ id: 'fourspace_swap', value: n - r }] }), exprStep({ label: 'dim (Row A)⊥', answer: n - r, traps: [{ id: 'fourspace_swap', value: r }] })],
+        solution: eq('Nul A ⊂ ℝ' + n + ': ' + n + ' − ' + r + ' = ' + (n - r), 'Nul Aᵀ ⊂ ℝ' + m + ': ' + m + ' − ' + r + ' = ' + (m - r), '(Row A)⊥ = Nul A, so dim = ' + (n - r) + '  (dim W + dim W⊥ = ' + n + ')') };
+    }
+    if (s === 'perpid') {
+      const opts = ['Nul A', 'Col A', 'Nul Aᵀ', 'Row A'];
+      const Q = [['(Row A)<sup>⊥</sup>', 0, 2], ['(Col A)<sup>⊥</sup>', 2, 0], ['(Nul A)<sup>⊥</sup>', 3, 1], ['(Nul Aᵀ)<sup>⊥</sup>', 1, 3]];
+      const q = rng.pick(Q);
+      return { surface: s + q[1], prompt: 'For any m × n matrix A, which of the four fundamental subspaces equals ' + q[0] + '?', steps: [{ kind: 'choice', options: opts, answer: q[1], traps: [{ id: 'fourspace_swap', value: q[2] }] }],
+        solution: '<p>(Row A)⊥ = Nul A and (Col A)⊥ = Nul Aᵀ; taking ⊥ again: (Nul A)⊥ = Row A, (Nul Aᵀ)⊥ = Col A. Answer: <b>' + opts[q[1]] + '</b>.</p>' };
+    }
+    const n = rng.pick([3, 3, 4]), k = n === 3 ? rng.int(1, 2) : 2; let W;
+    do { W = Array.from({ length: k }, () => Array.from({ length: n }, () => rng.int(-3, 3))); } while (M.rankOf(W) < k);
+    const Nb = nullBasis(W);
+    return { surface: s + n + k, points: 7, prompt: 'Let W = Span{' + W.map(vH).join(', ') + '} ⊂ ℝ<sup>' + n + '</sup>. Find a basis for W<sup>⊥</sup>.',
+      triage: { q: 'Idea?', a: 'x is in W⊥ ⇔ x is orthogonal to every spanning vector: solve Wx = 0 where the rows of W are the spanning vectors.' },
+      steps: [{ kind: 'basis', label: 'Basis for W⊥', answer: Nb, n, traps: [{ id: 'perp_confuse', value: W }] }],
+      solution: eq('Solve ' + matH(W) + 'x = 0', 'W⊥ = Nul of that matrix: basis {' + Nb.map(vH).join(', ') + '}', 'dim W⊥ = ' + n + ' − ' + k + ' = ' + (n - k)) };
+  } });
+
   // ---- Validity of statements (exam staple) ----
   const TF = [
     ['1', 'A consistent system of linear equations always has exactly one solution.', false, 'It can have infinitely many (free variables).'],
@@ -557,6 +671,14 @@
     ['7', 'Every symmetric matrix is orthogonally diagonalizable.', true, 'Spectral Theorem.'],
     ['7', 'Eigenvectors of a symmetric matrix for distinct eigenvalues are orthogonal.', true, 'Theorem 1 (7.1).'],
     ['7', 'The singular values of A are the eigenvalues of A.', false, 'They are square roots of the eigenvalues of AᵀA.'],
+    ['4', 'If B is a basis for ℝⁿ, every x in ℝⁿ has exactly one coordinate vector [x]_B.', true, 'Unique Representation Theorem.'],
+    ['4', 'The change-of-coordinates matrix P_B (columns = the basis vectors) is always invertible.', true, 'Its columns are a basis, so it is a square matrix with independent columns.'],
+    ['6', 'If W is a subspace of ℝⁿ, then dim W + dim W⊥ = n.', true, 'Orthogonal decomposition ℝⁿ = W ⊕ W⊥.'],
+    ['6', 'For any matrix A, (Col A)⊥ = Nul Aᵀ.', true, 'x ⟂ every column of A ⇔ Aᵀx = 0.'],
+    ['7', 'If A is symmetric, then xᵀAx > 0 for all x ≠ 0 if and only if all eigenvalues of A are positive.', true, 'Theorem 5 (7.2).'],
+    ['7', 'A symmetric matrix with all diagonal entries positive is positive definite.', false, 'A = [[1,2],[2,1]] has eigenvalue −1 (det = −3 < 0).'],
+    ['7', 'A symmetric 2×2 matrix with det A < 0 gives an indefinite quadratic form.', true, 'det < 0 means the eigenvalues have opposite signs.'],
+    ['5', 'If P is a stochastic matrix (each column sums to 1), then 1 is an eigenvalue of P.', true, 'Pᵀ·(1,…,1) = (1,…,1), and P and Pᵀ have the same eigenvalues.'],
     ['7', 'Singular values are always nonnegative.', true, 'σ = √λ with λ ≥ 0 since AᵀA is positive semidefinite.'],
   ];
   add({ id: 'math220.tf', topic: 'TF', name: 'Validity of statements', weight: 2.0, cat: 'C', family: 'concept', gen(rng) {
