@@ -287,11 +287,18 @@
     const want = { C: Math.round(n * bp.C), S: Math.round(n * bp.S), L: Math.round(n * bp.L) };
     const q = [];
     Object.entries(want).forEach(([cat, k]) => {
-      const pool = p.kcs.filter((x) => (x.cat || 'S') === cat);
-      const shuffled = pool.slice().sort(() => Math.random() - 0.5);
-      for (let i = 0; i < k && pool.length; i++) q.push({ kc: shuffled[i % shuffled.length].id });
+      // Weighted sampling without replacement: heavily tested topics show up as often as on the real exam.
+      let pool = p.kcs.filter((x) => (x.cat || 'S') === cat && !x.disabled);
+      for (let i = 0; i < k && pool.length; i++) {
+        let r = Math.random() * pool.reduce((s, x) => s + x.weight, 0), j = 0;
+        while (j < pool.length - 1 && (r -= pool[j].weight) > 0) j++;
+        q.push({ kc: pool[j].id });
+        pool = pool.filter((_, t) => t !== j);
+        if (!pool.length) pool = p.kcs.filter((x) => (x.cat || 'S') === cat && !x.disabled);
+      }
     });
-    return q.sort(() => Math.random() - 0.5);
+    for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+    return q;
   }
 
   function nextEncounter() {
@@ -603,7 +610,7 @@
 
   function resolve(revealed) {
     const run = UI.run, cur = run.cur, it = cur.item;
-    if (run.mode === 'boss') return; // mock exams are graded only at the end (see scoreMock)
+    if (run.mode === 'boss') { sealMock(); return; } // mock exams are graded only at the end (also rescues a mock saved mid-self-mark by an older version)
     const g = gradeAndRecord(run, cur, revealed);
     const { outcome, delta, refund, trap, ok } = g;
     let overlay = g.overlay;
@@ -813,7 +820,11 @@
         (x.trap ? '<div class="muted" style="font-size:12.5px;color:#ff8fa3">Matched a known error: ' + esc((M.getMisc(run.course, x.trap) || {}).name || x.trap) + '</div>' : '') +
         '<details class="sol" ' + (x.ok ? '' : 'open') + '><summary>Worked solution</summary>' + x.solution + '</details></div>').join('');
     }
-    h += '<div class="foot"><button class="btn primary" data-act="start" data-mode="run">Another run</button><button class="btn" data-act="go" data-to="home">Home</button><button class="btn ghost" data-act="go" data-to="map">Map</button></div>';
+    // Next session: after a full session, switch course (interleaving across exams); otherwise follow the coach.
+    const plan = coachPlan(now).filter((x) => !(mins >= 20 && x.id === run.course));
+    const nx = plan[0];
+    h += '<div class="foot">' + (nx ? '<button class="btn primary" data-act="coach-go" data-id="' + nx.id + '" data-mode="' + nx.mode + '">Next: ' + pack(nx.id).code + ' ' + MODE_NAME[nx.mode] + '</button><button class="btn" data-act="start" data-mode="run">Another ' + p.code + ' run</button>' : '<button class="btn primary" data-act="start" data-mode="run">Another run</button>') + '<button class="btn" data-act="go" data-to="home">Home</button><button class="btn ghost" data-act="go" data-to="map">Map</button></div>';
+    if (nx && mins >= 20) h += '<p class="muted" style="font-size:12.5px">Take a 5–10 minute break first. Switching course after a full session interleaves your exams.</p>';
     return h;
   }
 
@@ -869,6 +880,16 @@
       '<div class="card kpi"><div class="l">Nemeses</div><div class="v">' + Object.values(st.nemeses).filter((n) => n.status === 'defeated').length + '/' + Object.keys(st.nemeses).length + '</div><div class="s">defeated / met</div></div></div>';
     h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:14px"><div class="card pad"><h3>Calibration, all courses</h3>' + calibSvg(cal) + '</div>';
     h += '<div class="card pad"><h3>Readiness by course</h3><div class="list" style="margin-top:8px">' + M.packOrder.map((id) => { const r = M.courseReadiness(id, now); return '<div class="li" style="--h:' + pack(id).hue + '">' + ring(r.mean, pack(id).hue) + '<span class="grow"><b>' + pack(id).code + '</b><br><span class="muted" style="font-size:12.5px">' + Math.round(r.lo * 100) + '–' + Math.round(r.hi * 100) + '% · coverage ' + Math.round(r.coverage * 100) + '%</span></span><span class="mono muted">' + countdown(id, now).txt + '</span></div>'; }).join('') + '</div><p class="muted" style="font-size:12.5px">Unvalidated until real exam scores come back. After each exam, compare.</p></div></div>';
+    // Prediction check: readiness at exam time vs the real score. This is the only external test of the model.
+    const past = M.packOrder.filter((id) => M.examTime(id) < now);
+    if (past.length) {
+      st.actual = st.actual || {};
+      h += '<div class="section-h"><h3>Prediction check</h3></div><div class="card pad"><p class="muted" style="font-size:13px;margin-top:0">When a grade comes back, enter it. If the model was off for one exam, trust its readiness less for the next.</p><div class="list">' + past.map((id) => {
+        const pr = M.courseReadiness(id, M.examTime(id)), a = st.actual[id];
+        const gap = a != null ? a - Math.round(pr.mean * 100) : null;
+        return '<div class="li"><span class="grow"><b>' + pack(id).code + '</b> <span class="muted" style="font-size:12.5px">model said ' + Math.round(pr.lo * 100) + '–' + Math.round(pr.hi * 100) + '%</span>' + (gap != null ? ' <span class="' + (Math.abs(gap) <= 10 ? 'tag-up' : 'tag-down') + '">' + (gap >= 0 ? 'model low by ' : 'model high by ') + Math.abs(gap) + '</span>' : '') + '</span><label class="sr" for="act-' + id + '">' + pack(id).code + ' real score in percent</label><input class="inp" id="act-' + id + '" data-act="actual" data-id="' + id + '" inputmode="decimal" placeholder="score %" value="' + (a != null ? a : '') + '" style="width:110px"></div>';
+      }).join('') + '</div></div>';
+    }
     h += '<div class="section-h"><h3>Settings & data</h3></div><div class="card pad"><div class="row">' +
       '<div class="audioset">' + audioControls() + '</div>' +
       '<label class="sw"><input type="checkbox" data-act="set" data-k="motion" ' + (st.settings.motion ? 'checked' : '') + '><span>Motion & shake</span></label></div>' +
@@ -893,7 +914,7 @@
 
   // ---------- events ----------
   // acts that make their own sound (or none)
-  const QUIET = new Set(['coach-go', 'bet', 'choose', 'submit', 'score', 'giveup', 'start', 'resume', 'course', 'sheet', 'triage-reveal', 'set', 'vol', 'tick', 'reasonok', 'course-sel', 'import', 'triage-mark', 'drill']);
+  const QUIET = new Set(['actual', 'coach-go', 'bet', 'choose', 'submit', 'score', 'giveup', 'start', 'resume', 'course', 'sheet', 'triage-reveal', 'set', 'vol', 'tick', 'reasonok', 'course-sel', 'import', 'triage-mark', 'drill']);
   function onClick(e) {
     if (UI.audioOpen && !e.target.closest('.audiowrap')) { UI.audioOpen = false; const pop = $('#audiopop'); if (pop) pop.hidden = true; const sb = $('#soundbtn'); if (sb) sb.setAttribute('aria-expanded', 'false'); }
     const el = e.target.closest('[data-act]');
@@ -1006,6 +1027,7 @@
   function onChange(e) {
     const el = e.target;
     if (el.dataset.act === 'course-sel') { S().settings.course = el.value; M.save(); render(); return; }
+    if (el.dataset.act === 'actual') { const v = parseFloat(el.value); S().actual = S().actual || {}; if (Number.isFinite(v) && v >= 0 && v <= 110) S().actual[el.dataset.id] = v; else delete S().actual[el.dataset.id]; M.save(); render(); return; }
     if (el.dataset.act === 'set') {
       S().settings[el.dataset.k] = el.checked; M.save(); applySettings();
       if (el.dataset.k === 'sound' || el.dataset.k === 'music') { if (M.audio) M.audio.apply(); syncAudioUI(); M.sfx('ui'); }

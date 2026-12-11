@@ -158,11 +158,12 @@ T.fresh = async (course) => { localStorage.clear(); const M = window.MOE; M.rese
         document.querySelectorAll('[data-act="mtick"],[data-act="mreason"]').forEach((c) => c.click());
         const btn = document.querySelector('[data-act="mscore"]'); if (btn) { btn.click(); await wait(150); }
         const s = M.UI.debrief && M.UI.debrief.summary;
-        return { n, bad, leaks, marking, toMark, screen: M.UI.screen, ok: s && s.ok, total: s && s.n, bets: M.state().bets.length, reviews: document.querySelectorAll('.review-item').length };`);
+        return { n, bad, leaks, marking, toMark, screen: M.UI.screen, ok: s && s.ok, total: s && s.n, bets: M.state().bets.length, reviews: document.querySelectorAll('.review-item').length, next: !!document.querySelector('.foot [data-act="coach-go"]') };`);
       check(course + ' mock: no feedback, score or state change before the end', r.leaks.length === 0, r.leaks);
       check(course + ' mock: ends in marking or straight to results', r.screen === 'debrief' && r.total === r.n, r);
       check(course + ' mock: graded at the end (bets recorded, every item reviewed)', r.bets === r.n && r.reviews === r.n, r);
       check(course + ' mock: right answers right, wrong answers wrong', r.ok === r.n - r.bad, r);
+      check(course + ' debrief offers the next session', r.next, r);
     }
     // ---- Mock exam: time runs out ----
     const tu = await c.evalJs(`
@@ -212,6 +213,15 @@ T.fresh = async (course) => { localStorage.clear(); const M = window.MOE; M.rese
       M.UI.screen = 'home'; M.render(); await wait(30);
       return { tile: M.tileState('ae309.t1_lp'), settings: Object.keys(M.state().settings).length, home: !!document.querySelector('.hero') };`);
     check('a save from the previous version imports', old.home && old.tile !== 'fog' && old.settings >= 6, old);
+
+    // ---- Prediction check after an exam ----
+    const pc = await c.evalJs(`
+      const M = window.MOE; const keep = M.packs.ae309.exam; M.packs.ae309.exam = '2026-01-05T10:00:00';
+      M.UI.screen = 'stats'; M.render(); await wait(30);
+      const inp = document.querySelector('[data-act="actual"][data-id="ae309"]'); inp.value = '91'; inp.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+      const out = { saved: M.state().actual && M.state().actual.ae309, shown: /model (low|high) by/.test(document.querySelector('[data-act="actual"]').closest('.li').innerText) };
+      M.packs.ae309.exam = keep; return out;`);
+    check('prediction check stores the real score', pc.saved === 91 && pc.shown, pc);
 
     check('no uncaught page errors', c.errors.length === 0, c.errors.slice(0, 5));
   } catch (e) {
