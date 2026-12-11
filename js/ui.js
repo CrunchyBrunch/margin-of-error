@@ -36,7 +36,7 @@
     return '<svg class="ring" viewBox="0 0 44 44" style="--h:' + hue + '"><circle class="bg" cx="22" cy="22" r="' + r + '"/><circle class="fg" cx="22" cy="22" r="' + r + '" stroke-dasharray="' + (C * f).toFixed(1) + ' ' + C.toFixed(1) + '"/><text x="22" y="26" text-anchor="middle">' + (label != null ? label : Math.round(f * 100)) + '</text></svg>';
   }
   function toast(msg, ms) {
-    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+    const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); t.textContent = msg; document.body.appendChild(t);
     setTimeout(() => t.remove(), ms || 2200);
   }
   function floatText(txt, cls, el) {
@@ -202,6 +202,13 @@
     const calTxt = bets.length < 8 ? 'Not enough bets yet to judge your confidence.' :
       c3.n >= 3 && c3.acc < 0.85 ? 'Your “Certain” answers were right ' + Math.round(c3.acc * 100) + '% of the time. On the exam, re-check the answers you feel surest about: that is where your points leak.' :
       c1.n >= 4 && c1.acc > 0.8 ? 'Your hunches were right ' + Math.round(c1.acc * 100) + '% of the time. Trust your first method and keep moving.' : 'Your confidence tracks your accuracy. Use it to triage: do sure items first, return to hunches.';
+    const tags = st.unknownErrors.filter((e) => e.tag && (e.course === c || (e.kc || '').split('.')[0] === c));
+    if (tags.length >= 3) {
+      const cnt = {}; tags.forEach((e) => { cnt[e.tag] = (cnt[e.tag] || 0) + 1; });
+      const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+      const ADV = { slip: 'Most of your unexplained misses are arithmetic slips. On the exam, redo each final calculation once, in a different order.', formula: 'Most of your unexplained misses are method choices. Before calculating, write the principle in one line (the triage habit).', units: 'Most of your unexplained misses are units. Carry units through every line and convert once, at the start.', misread: 'Most of your unexplained misses are misreads. Underline what is asked and the given values before you start.', blank: 'Most of your unexplained misses are gaps in knowledge. Drill the weakest skills below rather than taking more mocks.' };
+      h += '<div class="section-h"><h3>How your other errors happen</h3></div><div class="card pad"><p class="dim" style="font-size:14px;margin:0 0 6px">' + esc(ADV[top[0][0]]) + '</p><p class="muted" style="font-size:12.5px;margin:0">' + top.map(([k, n]) => esc(ERR_TAGS.find((x) => x[0] === k)[1]) + ' ' + n).join(' · ') + '</p></div>';
+    }
     h += '<div class="section-h"><h3>Your confidence</h3></div><div class="card pad"><p class="dim" style="font-size:14px;margin:0">' + esc(calTxt) + '</p></div>';
     if (p.sheet) h += '<details class="sol card pad" style="margin-top:14px"><summary>Formula sheet (as provided on the exam)</summary>' + p.sheet + '</details>';
     return h;
@@ -470,7 +477,9 @@
       const m = M.getMisc(it.course, r.trap.id);
       if (m) h += '<div class="diag">' + M.sigil(M.nemesisKey(it.course, r.trap.id), 60) + '<div><div class="t">' + esc(m.name) + '</div><div class="x">Your answer matches this error exactly: ' + esc(m.tell) + '</div><div class="x" style="margin-top:6px;color:#fff">Fix: ' + esc(m.fix) + '</div></div></div>';
     } else if (!r.ok && !r.revealed && it.steps.some((s) => s.kind !== 'text')) {
-      h += '<p class="muted" style="font-size:13px">Unrecognized error — logged for review. Compare your paper line by line with the solution.</p>';
+      const tag = cur.errTag;
+      h += '<div class="errtag"><div class="muted" style="font-size:13px">Not a known trap. Compare your paper with the solution, then name what went wrong:</div><div class="row" role="group" aria-label="What went wrong">' +
+        ERR_TAGS.map(([k, l]) => '<button class="btn small ' + (tag === k ? 'on' : 'ghost') + '" data-act="errtag" data-v="' + k + '" aria-pressed="' + (tag === k) + '">' + l + '</button>').join('') + '</div></div>';
     }
     if (r.hyper) h += '<div class="hyper"><b>Hypercorrection</b> — a confident error is the best moment to fix a belief. Study the contrast below. A fresh variant returns in a few problems — after a short gap, so you must recall the fix, not copy it. Solve it and win back ' + Math.round(r.hyper) + '.</div>';
     else if (r.retry) h += '<p class="dim" style="font-size:13.5px">↻ A new version of this problem returns in a few items. Getting it right after a gap is what makes the fix stick.</p>';
@@ -494,6 +503,8 @@
     return h;
   }
 
+  // Self-classified errors: naming the error is itself useful, and the brief turns the tally into exam advice.
+  const ERR_TAGS = [['slip', 'Arithmetic slip'], ['formula', 'Wrong formula/method'], ['units', 'Units or conversion'], ['misread', 'Misread the question'], ['blank', 'Didn’t know how']];
   // ---------- grading & resolution ----------
   function collectInputs() {
     const cur = UI.run.cur;
@@ -873,7 +884,9 @@
       '<div class="card pad"><h3>Nemeses</h3><p class="dim" style="font-size:14px">Every numeric item knows the answers that common mistakes produce. If yours matches one exactly, that error becomes a named nemesis. It ambushes you after 3 hours. Beat it once after the delay, then again on a different kind of problem. Fall for it again and it heals.</p></div>' +
       '<div class="card pad"><h3>Mastery tiles</h3><p class="dim" style="font-size:14px">Fog → seen → fragile → solid → <b style="color:var(--ok)">proven</b>. Same-session wins count half. A win after ≥ 3 h counts fully and lengthens memory. A win on a new surface counts 1.2×. Hints count 0.3; revealing the solution counts 0. Proven requires a delayed win, a novel-surface win, and your latest attempt correct.</p></div>' +
       '<div class="card pad"><h3>Exam conditions</h3><p class="dim" style="font-size:14px">Work on paper; enter only values and choices. AE 309: the formula-sheet drawer matches what the exam provides. Math: no calculator — enter exact forms like 3/4, sqrt(2)/2, pi/3. Concept answers are self-marked against key ideas; the game flags ideas you tick without the words to back them.</p></div>' +
-      '<div class="card pad"><h3>Gauntlets & mock exams</h3><p class="dim" style="font-size:14px">Gauntlets are three look-alike problems with feedback held until all three are in, so guessing doesn’t pay. Mock exams follow the course blueprint and show nothing until the end.</p></div>' +
+      '<div class="card pad"><h3>Gauntlets & mock exams</h3><p class="dim" style="font-size:14px">Gauntlets are three look-alike problems with feedback held until all three are in, so guessing doesn’t pay. Mock exams follow the course blueprint and reveal nothing until pencils-down: no Insight, no hints, no self-marking mid-exam. When time runs out, unanswered items score zero. Then you mark your written answers and review every item against the key.</p></div>' +
+      '<div class="card pad"><h3>Second looks</h3><p class="dim" style="font-size:14px">Miss a problem and a new version of it returns a few items later. Recalling the fix after a short gap, not straight away, is what makes it stick (successive relearning).</p></div>' +
+      '<div class="card pad"><h3>Coach & brief</h3><p class="dim" style="font-size:14px">The coach ranks your five exams by how soon they are, how much of the grade they carry, your readiness and nemeses due. The pre-exam brief prints the errors you actually made, with fixes, and your weakest skills. Read it the morning of the exam.</p></div>' +
       '<div class="card pad"><h3>Keyboard</h3><p class="dim" style="font-size:14px"><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> bet · <span class="kbd">Enter</span> submit / next · <span class="kbd">A</span>–<span class="kbd">D</span> choose · <span class="kbd">F</span> formula sheet · <span class="kbd">M</span> mute music</p></div>' +
       '<div class="card pad"><h3>Sound</h3><p class="dim" style="font-size:14px">The score is generated live in each course\'s own key. While you solve it holds a steady pad with no melody, because changing background sound competes with working memory. Melody returns between problems. Effects are tuned to the chord that is playing. Mock exams stay near-silent, like the exam room.</p></div></div>';
   }
@@ -939,6 +952,13 @@
       }
       case 'mreason': { const c = run.sealed[+el.dataset.s]; c.inputs[+el.dataset.step].reasonOk = el.checked; saveRun(); break; }
       case 'mscore': M.sfx('submit'); scoreMock(); break;
+      case 'errtag': {
+        const cur = run.cur, v = el.dataset.v; cur.errTag = v;
+        const log = S().unknownErrors; const e = log.slice().reverse().find((x) => x.seed === cur.item.seed && x.kc === cur.item.kc);
+        if (e) { e.tag = v; e.course = cur.item.course; M.save(); }
+        $$('[data-act="errtag"]').forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.classList.toggle('ghost', !on); b.setAttribute('aria-pressed', on); });
+        saveRun(); break;
+      }
       case 'coach-go': S().settings.course = el.dataset.id; M.save(); M.sfx('start'); startRun(el.dataset.id, el.dataset.mode); break;
       case 'print': $$('details').forEach((d) => { d.open = true; }); window.print(); break;
       case 'reasonok': { const i = +el.dataset.step; run.cur.inputs[i].reasonOk = el.checked; saveRun(); break; }

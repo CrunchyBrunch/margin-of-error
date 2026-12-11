@@ -90,7 +90,7 @@
     implicit_sign: { name: 'The Missing Minus', tell: 'Forgets the minus sign in implicit differentiation.', fix: '∂z/∂x = −F_x / F_z.', kcs: ['math231.chain'] },
     half_roots: { name: 'The Half-Root', tell: 'Drops solutions of ∇f = 0 — keeps only positive roots, or divides by a variable that can be zero.', fix: 'x² = a² gives x = ±a. Never divide by x or y without checking x = 0 / y = 0 separately. List every solution.', kcs: ['math231.critical'] },
     saddle_mimic: { name: 'The Saddle Mimic', tell: 'Misreads the second-derivative test.', fix: 'D = f_xx f_yy − f_xy². D < 0 saddle; D > 0 and f_xx > 0 min; D > 0 and f_xx < 0 max; D = 0 inconclusive.', kcs: ['math231.critical'] },
-    boundary_blind: { name: 'The Boundary-Blind', tell: 'Ignores the boundary (edges, corners) when finding absolute extrema.', fix: 'Check interior critical points, critical points of f along every edge, and every corner. Compare all values.', kcs: ['math231.global'] },
+    boundary_blind: { name: 'The Boundary-Blind', tell: 'Skips a class of candidates for absolute extrema: the boundary (edges, corners) or the interior critical point.', fix: 'Check interior critical points, critical points of f along every edge, and every corner. Compare all values.', kcs: ['math231.global'] },
     lambda_lure: { name: 'The Lambda Lure', tell: 'Reports λ (or a coordinate) instead of the value of f.', fix: 'λ is a helper. Solve ∇f = λ∇g with g = c, then evaluate f at each candidate.', kcs: ['math231.lagrange'] },
   };
 
@@ -350,8 +350,9 @@
       ['x² + y²', 'concentric circles centered at the origin'], ['x² − y²', 'hyperbolas (and the lines y = ±x for c = 0)'], ['y/x', 'lines through the origin (origin removed)'], ['4x² + y²', 'concentric ellipses'],
     ];
     const i = rng.int(0, F.length - 1);
-    const opts = rng.shuffle(F.map((x) => x[1])).slice(0, 4);
-    if (!opts.includes(F[i][1])) opts[rng.int(0, 3)] = F[i][1];
+    // circles are ellipses too: never offer "ellipses" as a distractor for x² + y²
+    const opts = rng.shuffle(F.filter((x, j) => j !== i && !(i === 4 && j === 7)).map((x) => x[1])).slice(0, 3);
+    opts.splice(rng.int(0, 3), 0, F[i][1]);
     return { surface: 'lv' + i, source: i < 5 ? 'HW 9 key, 14.1 #22/#30' : null, prompt: 'Describe the level curves f(x, y) = c of <b>f(x, y) = ' + F[i][0] + '</b>.',
       steps: [{ kind: 'choice', options: opts, answer: opts.indexOf(F[i][1]) }], solution: '<p>Set ' + F[i][0] + ' = c and solve for y: <b>' + F[i][1] + '</b>.</p>' };
   } });
@@ -392,15 +393,20 @@
   } });
 
   // partial derivatives templates: [display, f(x,y) ascii, fx ascii, fy ascii, fxy ascii]
+  // exact display of c·g (c integer, g a display string)
+  const cg = (c, g) => (c === 1 ? '' : c === -1 ? '−' : String(c).replace('-', '−')) + g;
   function pdTemplate(rng) {
     const a = rng.nz(-3, 3), b = rng.int(2, 4), c = rng.nz(-3, 3), k = rng.nz(-3, 3), m = rng.int(1, 3);
     const T = [
       () => { const t = [[a, b, 1], [c, 1, 2], [k, 0, 3]]; const fx = polyD(t, 0), fy = polyD(t, 1), fxy = polyD(fx, 1); return { d: poly(t).h, f: poly(t).a, fx: poly(fx).a, fy: poly(fy).a, fxy: poly(fxy).a, fxd: poly(fx).h, fyd: poly(fy).h, pos: false }; },
-      () => ({ d: 'e<sup>' + (k === 1 ? '' : k === -1 ? '−' : k) + 'xy</sup>', f: 'e^(' + k + '*x*y)', fx: k + '*y*e^(' + k + '*x*y)', fy: k + '*x*e^(' + k + '*x*y)', fxy: '(' + k + ' + ' + k * k + '*x*y)*e^(' + k + '*x*y)', fxd: k + 'y e^(' + k + 'xy)', fyd: k + 'x e^(' + k + 'xy)' }),
-      () => { const A = Math.abs(a) + 1; return { d: 'x<sup>' + (m + 1) + '</sup> sin(' + A + 'y)', f: 'x^' + (m + 1) + '*sin(' + A + '*y)', fx: (m + 1) + '*x^' + m + '*sin(' + A + '*y)', fy: A + '*x^' + (m + 1) + '*cos(' + A + '*y)', fxy: (m + 1) * A + '*x^' + m + '*cos(' + A + '*y)', fxd: (m + 1) + 'x' + (m === 1 ? '' : '^' + m) + ' sin(' + A + 'y)', fyd: A + 'x^' + (m + 1) + ' cos(' + A + 'y)' }; },
+      () => ({ d: 'e<sup>' + (k === 1 ? '' : k === -1 ? '−' : k) + 'xy</sup>', f: 'e^(' + k + '*x*y)', fx: k + '*y*e^(' + k + '*x*y)', fy: k + '*x*e^(' + k + '*x*y)', fxy: '(' + k + ' + ' + k * k + '*x*y)*e^(' + k + '*x*y)', fxd: k + 'y e^(' + k + 'xy)', fyd: k + 'x e^(' + k + 'xy)',
+        at: (x, y) => { const C = k + k * k * x * y, E = k * x * y; return E === 0 || C === 0 ? String(C) : cg(C, 'e<sup>' + E + '</sup>'); } }),
+      () => { const A = Math.abs(a) + 1; return { d: 'x<sup>' + (m + 1) + '</sup> sin(' + A + 'y)', f: 'x^' + (m + 1) + '*sin(' + A + '*y)', fx: (m + 1) + '*x^' + m + '*sin(' + A + '*y)', fy: A + '*x^' + (m + 1) + '*cos(' + A + '*y)', fxy: (m + 1) * A + '*x^' + m + '*cos(' + A + '*y)', fxd: (m + 1) + 'x' + (m === 1 ? '' : '^' + m) + ' sin(' + A + 'y)', fyd: A + 'x^' + (m + 1) + ' cos(' + A + 'y)',
+        at: (x, y) => { const C = (m + 1) * A * x ** m; return C === 0 || y === 0 ? String(C) : cg(C, 'cos(' + A * y + ')'); } }; },
       () => { const p = Math.abs(a); return { d: 'ln(' + p + 'x + y²)', f: 'ln(' + p + '*x + y^2)', fx: p + '/(' + p + '*x + y^2)', fy: '2*y/(' + p + '*x + y^2)', fxy: '-' + 2 * p + '*y/(' + p + '*x + y^2)^2', fxd: p + '/(' + p + 'x + y²)', fyd: '2y/(' + p + 'x + y²)', pos: true }; },
       () => ({ d: 'x/(x + y)', f: 'x/(x + y)', fx: 'y/(x + y)^2', fy: '-x/(x + y)^2', fxy: '(x - y)/(x + y)^3', fxd: 'y/(x + y)²', fyd: '−x/(x + y)²', pos: true }),
-      () => ({ d: 'y·cos(xy)', f: 'y*cos(x*y)', fx: '-y^2*sin(x*y)', fy: 'cos(x*y) - x*y*sin(x*y)', fxy: '-2*y*sin(x*y) - x*y^2*cos(x*y)', fxd: '−y² sin(xy)', fyd: 'cos(xy) − xy sin(xy)' }),
+      () => ({ d: 'y·cos(xy)', f: 'y*cos(x*y)', fx: '-y^2*sin(x*y)', fy: 'cos(x*y) - x*y*sin(x*y)', fxy: '-2*y*sin(x*y) - x*y^2*cos(x*y)', fxd: '−y² sin(xy)', fyd: 'cos(xy) − xy sin(xy)',
+        at: (x, y) => { const u = x * y, C2 = -x * y * y; return u === 0 ? String(C2) : cg(-2 * y, 'sin(' + u + ')') + (C2 < 0 ? ' − ' : ' + ') + cg(Math.abs(C2), 'cos(' + u + ')'); } }),
     ];
     return T[rng.int(0, T.length - 1)]();
   }
@@ -411,8 +417,9 @@
     if (s === 'fxy') {
       const pt = P.pos ? [rng.int(1, 3), rng.int(1, 2)] : [rng.int(-2, 2), rng.int(-2, 2)];
       const val = M.evalExpr(P.fxy, { x: pt[0], y: pt[1] });
-      return { surface: s, prompt: 'f(x, y) = ' + P.d + '. Compute f<sub>xy</sub>(' + pt.join(', ') + ').', steps: [exprStep({ label: 'f_xy(' + pt.join(', ') + ')', answer: val, display: M.trimNum(val, 6), rel: 1e-5 })],
-        solution: eq('f_x = ' + P.fxd, 'f_xy = ∂/∂y (f_x) = ' + P.fxy, 'At (' + pt.join(', ') + '): <b>' + M.trimNum(val, 6) + '</b>  (Clairaut: f_yx is the same)'), _check: { f: P.f, d: P.fxy, kind: 'xy', pos: P.pos } };
+      const exact = P.at ? P.at(pt[0], pt[1]) : fr(val), vd = /^-?\d+(\/\d+)?$/.test(exact) ? exact : exact + ' ≈ ' + M.trimNum(val, 4);
+      return { surface: s, prompt: 'f(x, y) = ' + P.d + '. Compute f<sub>xy</sub>(' + pt.join(', ') + ').', steps: [exprStep({ label: 'f_xy(' + pt.join(', ') + ')', answer: val, display: vd, rel: 1e-5 })],
+        solution: eq('f_x = ' + P.fxd, 'f_xy = ∂/∂y (f_x) = ' + P.fxy, 'At (' + pt.join(', ') + '): <b>' + vd + '</b>  (Clairaut: f_yx is the same)'), _check: { f: P.f, d: P.fxy, kind: 'xy', pos: P.pos } };
     }
     const wrt = s === 'fx' ? 'x' : 'y';
     return { surface: s, prompt: 'f(x, y) = ' + P.d + '. Find <b>f<sub>' + wrt + '</sub></b>.',
@@ -546,14 +553,15 @@
       disp = poly([[a, 2, 0], [b, 1, 1], [c, 0, 2], [d, 1, 0], [e, 0, 1]]).h; pts = [[p, q]]; H = () => [2 * a, b, 2 * c];
     }
     const pick = pts[rng.int(0, pts.length - 1)];
+    const where = pts.length === 1 ? 'that point' : '(' + pick.map(fr).join(', ') + ')'; // a lone critical point is not revealed in the prompt
     const [fxx, fxy, fyy] = H(pick); const D = fxx * fyy - fxy * fxy;
     const cls = D < 0 ? 2 : D > 0 ? (fxx > 0 ? 0 : 1) : 3;
     const opts = ['local minimum', 'local maximum', 'saddle point', 'test inconclusive'];
     const ptsAsc = pts.map((p) => '(' + p.map(fr).join(', ') + ')').join(', ');
-    return { surface: fam, points: 10, prompt: 'f(x, y) = <b>' + disp + '</b>. Find all critical points, then classify the one at (' + pick.map(fr).join(', ') + ').',
+    return { surface: fam, points: 10, prompt: 'f(x, y) = <b>' + disp + '</b>. Find all critical points, then classify ' + (pts.length === 1 ? 'it' : 'the one at ' + where) + '.',
       triage: { q: 'Plan?', a: 'Solve f_x = 0 and f_y = 0 together (keep ± roots). D = f_xx f_yy − f_xy² at each point.' },
       steps: [{ kind: 'pts', label: 'All critical points', answer: pts, display: ptsAsc, rel: 1e-6, traps: half ? [{ id: 'half_roots', value: half }] : [] },
-        exprStep({ label: 'D at (' + pick.map(fr).join(', ') + ')', answer: D }),
+        exprStep({ label: 'D at ' + where, answer: D }),
         { kind: 'choice', label: 'Classification', options: opts, answer: cls, traps: cls === 0 ? [{ id: 'saddle_mimic', value: 1 }, { id: 'saddle_mimic', value: 2 }] : cls === 1 ? [{ id: 'saddle_mimic', value: 0 }] : cls === 2 ? [{ id: 'saddle_mimic', value: 0 }, { id: 'saddle_mimic', value: 1 }] : [] }],
       solution: eq('Critical points: <b>' + ptsAsc + '</b>', 'At (' + pick.map(fr).join(', ') + '): f_xx = ' + fxx + ', f_yy = ' + fyy + ', f_xy = ' + fxy + ', D = ' + D, '→ <b>' + opts[cls] + '</b>') };
   } });
@@ -565,7 +573,7 @@
       const fmin = -(c * c), fmax = R * R + 2 * R * c;
       return { surface: 'disk', points: 10, prompt: 'Find the absolute maximum and minimum of f(x, y) = x² + y² ' + (P[0] < 0 ? '+ ' : '− ') + 2 * Math.abs(P[0]) + 'x ' + (P[1] < 0 ? '+ ' : '− ') + 2 * Math.abs(P[1]) + 'y on the disk x² + y² ≤ ' + R * R + '.',
         triage: { q: 'Where can extrema hide?', a: 'Interior critical points and the boundary circle (parametrize or Lagrange).' },
-        steps: [exprStep({ label: 'Absolute max', answer: fmax, traps: [{ id: 'boundary_blind', value: R * R }] }), exprStep({ label: 'Absolute min', answer: fmin, traps: [{ id: 'boundary_blind', value: R * R - 2 * R * c }] })],
+        steps: [exprStep({ label: 'Absolute max', answer: fmax, traps: [{ id: 'boundary_blind', value: fmin }] }), exprStep({ label: 'Absolute min', answer: fmin, traps: [{ id: 'boundary_blind', value: R * R - 2 * R * c }] })],
         solution: eq('Interior: ∇f = 0 at (' + P.join(', ') + ') (inside), f = ' + fmin, 'Boundary: f = ' + R * R + ' − 2(' + P[0] + 'x + ' + P[1] + 'y), extremes ' + R * R + ' ∓ 2·' + R + '·' + c + ' → ' + (R * R - 2 * R * c) + ' and ' + fmax, 'Max <b>' + fmax + '</b>, min <b>' + fmin + '</b>') };
     }
     // rectangle [0,A]x[0,B], f = x² + y² − 2px − 2qy + k xy? keep separable plus cross-free for hand work
@@ -584,7 +592,15 @@
   } });
 
   add({ id: 'math231.lagrange', topic: '14', name: 'Lagrange multipliers', weight: 1.9, cat: 'L', family: 'opt', gen(rng) {
-    const fam = rng.pick(['linear-circle', 'xy-circle', 'dist-plane', 'xyz-sum', 'sumsq-hyperbola']);
+    const fam = rng.pick(['linear-circle', 'xy-circle', 'dist-plane', 'xyz-sum', 'sumsq-hyperbola', 'linear-sphere']);
+    if (fam === 'linear-sphere') {
+      const q = rng.pick(QUADS.slice(0, 5)), n = permute(rng, signed(rng, q.slice(0, 3))), m = q[3], R = rng.int(1, 3);
+      const Pm = scl(R / m, n);
+      return { surface: fam, points: 10, prompt: 'Use Lagrange multipliers to find the maximum and minimum of f(x, y, z) = ' + poly([[n[0], 1, 0, 0], [n[1], 0, 1, 0], [n[2], 0, 0, 1]]).h + ' subject to x² + y² + z² = ' + R * R + '.',
+        triage: { q: 'System?', a: '∇f = λ∇g: ' + vstr(n) + ' = 2λ⟨x, y, z⟩, with x² + y² + z² = ' + R * R + '.' },
+        steps: [exprStep({ label: 'Maximum value', answer: m * R, traps: [{ id: 'lambda_lure', value: m / (2 * R) }] }), exprStep({ label: 'Minimum value', answer: -m * R, traps: [{ id: 'lambda_lure', value: -m / (2 * R) }] }), vecStep({ label: 'Point where max occurs', answer: Pm, placeholder: '(x, y, z)' })],
+        solution: eq('⟨x, y, z⟩ = (1/(2λ))' + vstr(n) + ' → x² + y² + z² = ' + m * m + '/(4λ²) = ' + R * R + ' → λ = ±' + fr(m / (2 * R)), 'Points ±(' + Pm.map(fr).join(', ') + '); f = ±' + m * m + '·' + fr(R / m) + ' = ±' + m * R, 'Max <b>' + m * R + '</b>, min <b>' + -m * R + '</b>') };
+    }
     if (fam === 'linear-circle') {
       const [a, b, c] = rng.pick(PAIRS), r = rng.int(1, 3), sa = rng.sign(), sb = rng.sign();
       const A = a * sa, Bv = b * sb;

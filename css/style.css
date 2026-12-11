@@ -530,3 +530,6 @@ body.nomotion #scope { display: none; }
   details.sol > summary { display: none; }
   details.sol:not([open]) > *:not(summary) { display: block; }
 }
+.btn.on { border-color: var(--amber); color: var(--amber); background: #ffb5471a; }
+.errtag { margin: 8px 0 4px; }
+.errtag .row { gap: 6px; margin-top: 6px; }

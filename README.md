@@ -31,7 +31,10 @@ Every generator is randomised. A run never repeats the same numbers, and novel v
 - **Bet.** Hunch +30/−30, Sure +70/−130, Certain +90/−330. This is a proper scoring rule: honest bets maximise Insight.
 - **Nemeses.** Each numeric step stores the answers that common errors produce. If your answer matches one, that error becomes a named nemesis. Beat it twice to defeat it: once after ≥ 3 h, then again on a different kind of problem.
 - **Gauntlets.** Three look-alike problems with feedback held until all three are in.
-- **Mock exam.** Blueprint-weighted and timed, with no feedback until the end.
+- **Second looks.** A missed problem returns a few items later with new numbers. Confident misses can win back most of their chips there.
+- **Mock exam.** Blueprint-weighted and timed. Answers are sealed: no Insight, hints or marking until pencils-down. When time runs out, unanswered items score zero. You then self-mark written answers and review every item against the key.
+- **Coach.** The home screen names the best next session across all five exams: exam proximity × share of grade × readiness gap, plus nemeses due. Late at night before an exam it tells you to sleep.
+- **Pre-exam brief.** A printable page per course: the errors you actually made with their fixes, your weakest skills weighted by exam value, how your unexplained errors happen (you tag them in one tap), and your calibration. **Last call** queues one item per active nemesis.
 - **Map.** Each skill tile moves fog → seen → fragile → solid → proven. Proven needs a delayed win, a novel-surface win and your latest attempt correct.
 
 ## Sound and motion
@@ -47,13 +50,16 @@ Every generator is randomised. A run never repeats the same numbers, and novel v
 
 ```
 node tests/verify.js
+node tests/e2e.js
 ```
 
-The test does three things:
+`verify.js` does three things:
 
 - Checks the 46 instructor-sourced items against their worked answers.
 - Fuzzes every skill: each generated item must grade its own key as correct, and each common-error answer must be detected as that error.
 - Checks the hand-written derivatives and chain-rule answers numerically.
+
+`e2e.js` drives headless Chrome or Edge over the DevTools protocol (no dependencies; set `CHROME_PATH` if neither is found). It plays mock exams and checks that nothing leaks before pencils-down, checks time-up scoring, second looks, the brief, old-save import and offline play, and checks that the service worker leaves other apps' caches alone.
 
 ## Hosting
 

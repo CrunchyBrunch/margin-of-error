@@ -106,6 +106,16 @@ check('parse e^(2x)', near(P('e^(2x)', { x: 1 }), Math.exp(2), 1e-12));
 check('parse ln(e)', near(P('ln(e)'), 1, 1e-12));
 check('parse √3', near(P('√3'), Math.sqrt(3), 1e-12));
 check('parse 1/2 x', near(P('1/2x', { x: 4 }), 2, 1e-12));
+// how students write math by hand
+check('parse sin 2x = sin(2x)', near(P('sin 2x', { x: 0.3 }), Math.sin(0.6), 1e-12));
+check('parse cos xy = cos(xy)', near(P('cos xy', { x: 0.3, y: 2 }), Math.cos(0.6), 1e-12));
+check('parse sin x cos y', near(P('sin x cos y', { x: 0.3, y: 2 }), Math.sin(0.3) * Math.cos(2), 1e-12));
+check('parse -y^2 sin xy', near(P('-y^2 sin xy', { x: 0.5, y: 2 }), -4 * Math.sin(1), 1e-12));
+check('parse sin^2(x)', near(P('sin^2(x)', { x: 0.3 }), Math.sin(0.3) ** 2, 1e-12));
+check('parse sin^2 x + cos^2 x = 1', near(P('sin^2 x + cos^2 x', { x: 0.7 }), 1, 1e-12));
+check('parse x⁻¹ and x²y³', near(P('x⁻¹', { x: 4 }), 0.25, 1e-12) && P('x²y³', { x: 2, y: 3 }) === 108);
+check('parse |x-5|', P('|x-5|', { x: 2 }) === 3);
+check('parse ln x + 1 stops at +', near(P('ln x + 1', { x: Math.E }), 2, 1e-12));
 check('exprEquiv', M.exprEquiv('2xy + y^2', 'y*(2x+y)', ['x', 'y']).ok);
 check('exprEquiv neg', !M.exprEquiv('2xy', 'xy', ['x', 'y']).ok);
 check('vector parse', JSON.stringify(M.parseVector('<1, -2, 3/2>')) === '[1,-2,1.5]');
