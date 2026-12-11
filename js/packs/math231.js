@@ -90,7 +90,7 @@
     implicit_sign: { name: 'The Missing Minus', tell: 'Forgets the minus sign in implicit differentiation.', fix: '∂z/∂x = −F_x / F_z.', kcs: ['math231.chain'] },
     half_roots: { name: 'The Half-Root', tell: 'Drops solutions of ∇f = 0 — keeps only positive roots, or divides by a variable that can be zero.', fix: 'x² = a² gives x = ±a. Never divide by x or y without checking x = 0 / y = 0 separately. List every solution.', kcs: ['math231.critical'] },
     saddle_mimic: { name: 'The Saddle Mimic', tell: 'Misreads the second-derivative test.', fix: 'D = f_xx f_yy − f_xy². D < 0 saddle; D > 0 and f_xx > 0 min; D > 0 and f_xx < 0 max; D = 0 inconclusive.', kcs: ['math231.critical'] },
-    boundary_blind: { name: 'The Boundary-Blind', tell: 'Ignores the boundary (edges, corners) when finding absolute extrema.', fix: 'Check interior critical points, critical points of f along every edge, and every corner. Compare all values.', kcs: ['math231.global'] },
+    boundary_blind: { name: 'The Boundary-Blind', tell: 'Skips a class of candidates for absolute extrema: the boundary (edges, corners) or the interior critical point.', fix: 'Check interior critical points, critical points of f along every edge, and every corner. Compare all values.', kcs: ['math231.global'] },
     lambda_lure: { name: 'The Lambda Lure', tell: 'Reports λ (or a coordinate) instead of the value of f.', fix: 'λ is a helper. Solve ∇f = λ∇g with g = c, then evaluate f at each candidate.', kcs: ['math231.lagrange'] },
   };
 
@@ -179,8 +179,37 @@
       solution: eq('PQ = ' + vstr(sub(Q, P)) + ', PR = ' + vstr(sub(R, P)), 'PQ × PR = ' + vstr(c) + ', |PQ × PR| = √' + n + ' = ' + full.disp, (tri ? 'Triangle = ½|PQ × PR| = <b>' + half.disp + '</b>' : 'Parallelogram = |PQ × PR| = <b>' + full.disp + '</b>')) };
   } });
 
-  add({ id: 'math231.plane', topic: '12', name: 'Planes & lines', weight: 1.3, cat: 'L', family: 'geometry', gen(rng) {
-    const s = rng.pick(['3pts', 'pt-normal', 'intersect', 'line']);
+  add({ id: 'math231.plane', topic: '12', name: 'Planes & lines', weight: 1.5, cat: 'L', family: 'geometry', gen(rng) {
+    const s = rng.pick(['3pts', 'pt-normal', 'intersect', 'line', 'planes-angle', 'planes-line', 'pt-dist']);
+    const plH = (n) => poly([[n[0], 1, 0, 0], [n[1], 0, 1, 0], [n[2], 0, 0, 1]]).h;
+    if (s === 'planes-angle') {
+      // normals with u·v ≥ 0, so the acute-angle and angle-between-normals conventions agree
+      const fam = rng.pick([[[1, 1, 0], [1, 0, 1], 'pi/3', 'π/3'], [[1, 0, 0], [1, 1, 0], 'pi/4', 'π/4'], [[1, 2, 2], [2, -2, 1], 'pi/2', 'π/2'], [[1, 1, 1], [1, 1, -2], 'pi/2', 'π/2'], [[0, 1, 1], [1, 0, 1], 'pi/3', 'π/3'], [[1, 0, 1], [0, 0, 1], 'pi/4', 'π/4']]);
+      const k1 = rng.int(1, 3), k2 = rng.int(1, 3), perm = rng.shuffle([0, 1, 2]);
+      const N1 = perm.map((i) => k1 * fam[0][i]), N2 = perm.map((i) => k2 * fam[1][i]), d1 = rng.int(-5, 5), d2 = rng.int(-5, 5), dd = dot(N1, N2);
+      return { surface: s, cat: 'S', prompt: 'Find the angle θ (in radians, 0 ≤ θ ≤ π/2) between the planes <b>' + plH(N1) + ' = ' + d1 + '</b> and <b>' + plH(N2) + ' = ' + d2 + '</b>.',
+        triage: { q: 'Which vectors carry the angle?', a: 'The normals: cos θ = |n₁·n₂| / (|n₁||n₂|).' },
+        steps: [exprStep({ label: 'n₁·n₂', answer: dd }), exprStep({ label: 'θ', answer: fam[2], display: fam[3], traps: [{ id: 'angle_cos', value: Math.acos(Math.max(-1, Math.min(1, dd))) }] })],
+        solution: eq('n₁ = ' + vstr(N1) + ', n₂ = ' + vstr(N2) + ', n₁·n₂ = ' + dd, 'cos θ = ' + dd + ' / (' + sqrtStr(n2(N1)) + '·' + sqrtStr(n2(N2)) + ') → θ = <b>' + fam[3] + '</b>') };
+    }
+    if (s === 'planes-line') {
+      let n1, m2, c; do { n1 = nonzeroVec(rng, -3, 3); m2 = nonzeroVec(rng, -3, 3); c = cross(n1, m2); } while (c[2] === 0);
+      const P = vecNice(rng, -3, 3), d1 = dot(n1, P), d2 = dot(m2, P);
+      const g = Math.abs(c.reduce((x, y) => M.gcd(x, y), 0)) || 1, v = scl(1 / g, c), jf = [v[0], -v[1], v[2]];
+      return { surface: s, cat: 'S', prompt: 'The planes <b>' + plH(n1) + ' = ' + d1 + '</b> and <b>' + plH(m2) + ' = ' + d2 + '</b> meet in a line. Find a direction vector for the line and the point on it with z = ' + P[2] + '.',
+        triage: { q: 'Which direction lies in both planes?', a: 'One perpendicular to both normals: v = n₁ × n₂. For a point, fix z and solve the 2×2 system.' },
+        steps: [vecStep({ label: 'Direction', answer: v, parallel: true, traps: v[1] && (v[0] || v[2]) ? [{ id: 'cross_sign', value: jf }] : [] }), vecStep({ label: 'Point with z = ' + P[2], answer: P, placeholder: '(x, y, z)' })],
+        solution: eq('v = n₁ × n₂ = ' + vstr(n1) + ' × ' + vstr(m2) + ' = ' + vstr(c) + (g > 1 ? ' ∥ ' + vstr(v) : ''), 'z = ' + P[2] + ': ' + n1[0] + 'x + ' + n1[1] + 'y = ' + (d1 - n1[2] * P[2]) + ', ' + m2[0] + 'x + ' + m2[1] + 'y = ' + (d2 - m2[2] * P[2]) + ' → <b>(' + P.join(', ') + ')</b>', 'Line: (' + P.join(', ') + ') + t' + vstr(v)) };
+    }
+    if (s === 'pt-dist') {
+      const q = rng.pick(QUADS), n = permute(rng, signed(rng, q.slice(0, 3))), m = q[3], d = rng.int(-6, 6);
+      let Q; do { Q = vecNice(rng, -3, 3); } while (dot(n, Q) === d);
+      const num = Math.abs(dot(n, Q) - d);
+      return { surface: s, cat: 'S', prompt: 'Find the distance from the point Q = (' + Q.join(', ') + ') to the plane <b>' + plH(n) + ' = ' + d + '</b>.',
+        triage: { q: 'Formula?', a: 'Distance = |n·Q − d| / |n| for the plane n·x = d.' },
+        steps: [exprStep({ label: 'Distance', answer: num / m, display: fr(num / m), traps: [{ id: 'norm_sq', value: num / (m * m) }] })],
+        solution: eq('n = ' + vstr(n) + ', |n| = √' + m * m + ' = ' + m, 'n·Q − d = ' + dot(n, Q) + ' − (' + d + ') = ' + (dot(n, Q) - d), 'Distance = |' + (dot(n, Q) - d) + '| / ' + m + ' = <b>' + fr(num / m) + '</b>') };
+    }
     if (s === 'intersect') {
       const n = nonzeroVec(rng, -3, 3), P = vecNice(rng, -3, 3);
       let d; do { d = nonzeroVec(rng, -2, 2); } while (dot(n, d) === 0);
@@ -235,7 +264,29 @@
   } });
 
   // ======================= Chapter 13 =======================
-  add({ id: 'math231.vderiv', topic: '13', name: 'Derivatives & tangent lines of r(t)', weight: 1.0, cat: 'S', family: 'curve', gen(rng) {
+  add({ id: 'math231.vderiv', topic: '13', name: 'Derivatives, tangent lines, T and N', weight: 1.1, cat: 'S', family: 'curve', gen(rng) {
+    if (rng.chance(0.4)) {
+      if (rng.chance(0.6)) { // helix: T and N
+        let [a, b, c] = rng.pick(PAIRS); if (rng.chance(0.5)) [a, b] = [b, a];
+        // [label html, ascii, value, sin = sn√sr/sd, cos = cn√cr/cd]
+        const [tl, , tv, [sn, sr, sd], [cn, cr, cd]] = rng.pick([['0', '0', 0, [0, 1, 1], [1, 1, 1]], ['π/2', 'pi/2', Math.PI / 2, [1, 1, 1], [0, 1, 1]], ['π', 'pi', Math.PI, [0, 1, 1], [-1, 1, 1]], ['π/3', 'pi/3', Math.PI / 3, [1, 3, 2], [1, 1, 2]], ['π/6', 'pi/6', Math.PI / 6, [1, 1, 2], [1, 3, 2]]]);
+        const Tv = [-a * Math.sin(tv) / c, a * Math.cos(tv) / c, b / c], Nv = [-Math.cos(tv), -Math.sin(tv), 0];
+        const Td = '⟨' + [radFrac(-a * sn, sr, sd * c).disp, radFrac(a * cn, cr, cd * c).disp, fr(b / c)].join(', ') + '⟩';
+        const Nd = '⟨' + [radFrac(-cn, cr, cd).disp, radFrac(-sn, sr, sd).disp, '0'].join(', ') + '⟩';
+        const rp = [-a * Math.sin(tv), a * Math.cos(tv), b];
+        return { surface: 'unitTN', prompt: 'r(t) = ⟨' + a + ' cos t, ' + a + ' sin t, ' + b + 't⟩. Find the unit tangent vector T(' + tl + ') and the principal unit normal N(' + tl + ').',
+          triage: { q: 'Definitions?', a: 'T = r′/|r′|;  N = T′/|T′|.' },
+          steps: [vecStep({ label: 'T(' + tl + ')', answer: Tv, display: Td, traps: [{ id: 'norm_sq', value: scl(1 / (c * c), rp) }] }), vecStep({ label: 'N(' + tl + ')', answer: Nv, display: Nd })],
+          solution: eq("r′ = ⟨−" + a + ' sin t, ' + a + ' cos t, ' + b + '⟩, |r′| = √(' + a * a + ' + ' + b * b + ') = ' + c, 'T(t) = (1/' + c + ')⟨−' + a + ' sin t, ' + a + ' cos t, ' + b + '⟩ → T(' + tl + ') = <b>' + Td + '</b>', "T′(t) = (1/" + c + ')⟨−' + a + ' cos t, −' + a + ' sin t, 0⟩, |T′| = ' + a + '/' + c + ' → N(t) = ⟨−cos t, −sin t, 0⟩', 'N(' + tl + ') = <b>' + Nd + '</b>  (points toward the z-axis)') };
+      }
+      // r = <2t, t², ln t>: |r′| = 2t + 1/t, T = <2t, 2t², 1>/(2t² + 1)
+      const t0 = rng.pick([1, 2, 3]), D = 2 * t0 * t0 + 1, sp = D / t0;
+      const Tv = [2 * t0 / D, 2 * t0 * t0 / D, 1 / D], rp = [2, 2 * t0, 1 / t0];
+      return { surface: 'unitT', prompt: 'r(t) = ⟨2t, t², ln t⟩. Find the speed |r′(' + t0 + ')| and the unit tangent vector T(' + t0 + ').',
+        triage: { q: 'Definition?', a: 'T = r′/|r′|.' },
+        steps: [exprStep({ label: '|r′(' + t0 + ')|', answer: sp, display: fr(sp), traps: [{ id: 'norm_sq', value: sp * sp }] }), vecStep({ label: 'T(' + t0 + ')', answer: Tv, display: vstr(Tv), traps: [{ id: 'norm_sq', value: scl(1 / (sp * sp), rp) }] })],
+        solution: eq("r′(t) = ⟨2, 2t, 1/t⟩, |r′|² = 4 + 4t² + 1/t² = (2t + 1/t)²", "r′(" + t0 + ') = ' + vstr(rp) + ', |r′(' + t0 + ')| = ' + fr(sp), 'T(' + t0 + ') = r′/|r′| = <b>' + vstr(Tv) + '</b>') };
+    }
     const a = rng.nz(-3, 3), b = rng.int(-3, 3), c = rng.nz(-2, 2), k = rng.nz(-2, 2), t0 = rng.pick([0, 1]);
     // r(t) = < a t^2 + b, c t^3, e^{k t} > or with t0=1: < a t² + b, c t³, k t² − t >
     const useExp = t0 === 0;
@@ -308,7 +359,7 @@
       const [a, b] = rng.pick([[3, 4], [4, 3], [5, 12], [12, 5], [1, 1], [2, 2]]);
       const k = a / (a * a + b * b);
       return { surface: f, prompt: 'Find the curvature of r(t) = ⟨' + a + ' cos t, ' + a + ' sin t, ' + b + 't⟩.',
-        steps: [exprStep({ label: 'κ', answer: k, display: fr(k), traps: [{ id: 'kappa_cube', value: a * Math.sqrt(a * a + b * b) / (a * a + b * b) }] })],
+        steps: [exprStep({ label: 'κ', answer: k, display: fr(k), traps: [{ id: 'kappa_cube', value: a }, { id: 'kappa_cube', value: a / Math.sqrt(a * a + b * b) }] })],
         solution: eq("|r′| = √(" + (a * a + b * b) + "), |r′ × r″| = " + a + '√(' + (a * a + b * b) + ')', 'κ = |r′ × r″| / |r′|³ = a/(a² + b²) = <b>' + fr(k) + '</b>') };
     }
     if (f === 'circle') {
@@ -350,8 +401,9 @@
       ['x² + y²', 'concentric circles centered at the origin'], ['x² − y²', 'hyperbolas (and the lines y = ±x for c = 0)'], ['y/x', 'lines through the origin (origin removed)'], ['4x² + y²', 'concentric ellipses'],
     ];
     const i = rng.int(0, F.length - 1);
-    const opts = rng.shuffle(F.map((x) => x[1])).slice(0, 4);
-    if (!opts.includes(F[i][1])) opts[rng.int(0, 3)] = F[i][1];
+    // circles are ellipses too: never offer "ellipses" as a distractor for x² + y²
+    const opts = rng.shuffle(F.filter((x, j) => j !== i && !(i === 4 && j === 7)).map((x) => x[1])).slice(0, 3);
+    opts.splice(rng.int(0, 3), 0, F[i][1]);
     return { surface: 'lv' + i, source: i < 5 ? 'HW 9 key, 14.1 #22/#30' : null, prompt: 'Describe the level curves f(x, y) = c of <b>f(x, y) = ' + F[i][0] + '</b>.',
       steps: [{ kind: 'choice', options: opts, answer: opts.indexOf(F[i][1]) }], solution: '<p>Set ' + F[i][0] + ' = c and solve for y: <b>' + F[i][1] + '</b>.</p>' };
   } });
@@ -387,20 +439,25 @@
     return { surface: 'p' + i, source: P.src || null, points: 6,
       prompt: 'Consider lim<sub>(x,y)→(0,0)</sub> <b>' + P.f + '</b>. (a) Find the limit along y = mx as a function of m. (b) Decide.',
       triage: { q: 'What proves a limit does NOT exist, and what proves it DOES?', a: 'DNE: two paths with different limits. Exists: a squeeze/polar bound that → 0 regardless of θ. Agreement along lines alone proves nothing.' },
-      steps: [exprStep({ label: 'Along y = mx', answer: P.m, vars: ['m'], display: P.md }), { kind: 'choice', label: 'Conclusion', options: opts, answer: ans, traps: P.path ? [{ id: 'one_path', value: 0 }] : P.dne ? [] : [{ id: 'one_path', value: 2 }] }],
+      steps: [exprStep({ label: 'Along y = mx', answer: P.m, vars: ['m'], display: P.md }), { kind: 'choice', label: 'Conclusion', options: opts, answer: ans, traps: P.path ? [{ id: 'one_path', value: 0 }] : [] }],
       solution: eq('f(x, mx) → ' + P.md) + '<p>' + P.why + ' <b>' + opts[ans] + '.</b></p>' };
   } });
 
   // partial derivatives templates: [display, f(x,y) ascii, fx ascii, fy ascii, fxy ascii]
+  // exact display of c·g (c integer, g a display string)
+  const cg = (c, g) => (c === 1 ? '' : c === -1 ? '−' : String(c).replace('-', '−')) + g;
   function pdTemplate(rng) {
     const a = rng.nz(-3, 3), b = rng.int(2, 4), c = rng.nz(-3, 3), k = rng.nz(-3, 3), m = rng.int(1, 3);
     const T = [
       () => { const t = [[a, b, 1], [c, 1, 2], [k, 0, 3]]; const fx = polyD(t, 0), fy = polyD(t, 1), fxy = polyD(fx, 1); return { d: poly(t).h, f: poly(t).a, fx: poly(fx).a, fy: poly(fy).a, fxy: poly(fxy).a, fxd: poly(fx).h, fyd: poly(fy).h, pos: false }; },
-      () => ({ d: 'e<sup>' + (k === 1 ? '' : k === -1 ? '−' : k) + 'xy</sup>', f: 'e^(' + k + '*x*y)', fx: k + '*y*e^(' + k + '*x*y)', fy: k + '*x*e^(' + k + '*x*y)', fxy: '(' + k + ' + ' + k * k + '*x*y)*e^(' + k + '*x*y)', fxd: k + 'y e^(' + k + 'xy)', fyd: k + 'x e^(' + k + 'xy)' }),
-      () => { const A = Math.abs(a) + 1; return { d: 'x<sup>' + (m + 1) + '</sup> sin(' + A + 'y)', f: 'x^' + (m + 1) + '*sin(' + A + '*y)', fx: (m + 1) + '*x^' + m + '*sin(' + A + '*y)', fy: A + '*x^' + (m + 1) + '*cos(' + A + '*y)', fxy: (m + 1) * A + '*x^' + m + '*cos(' + A + '*y)', fxd: (m + 1) + 'x' + (m === 1 ? '' : '^' + m) + ' sin(' + A + 'y)', fyd: A + 'x^' + (m + 1) + ' cos(' + A + 'y)' }; },
+      () => ({ d: 'e<sup>' + (k === 1 ? '' : k === -1 ? '−' : k) + 'xy</sup>', f: 'e^(' + k + '*x*y)', fx: k + '*y*e^(' + k + '*x*y)', fy: k + '*x*e^(' + k + '*x*y)', fxy: '(' + k + ' + ' + k * k + '*x*y)*e^(' + k + '*x*y)', fxd: k + 'y e^(' + k + 'xy)', fyd: k + 'x e^(' + k + 'xy)',
+        at: (x, y) => { const C = k + k * k * x * y, E = k * x * y; return E === 0 || C === 0 ? String(C) : cg(C, 'e<sup>' + E + '</sup>'); } }),
+      () => { const A = Math.abs(a) + 1; return { d: 'x<sup>' + (m + 1) + '</sup> sin(' + A + 'y)', f: 'x^' + (m + 1) + '*sin(' + A + '*y)', fx: (m + 1) + '*x^' + m + '*sin(' + A + '*y)', fy: A + '*x^' + (m + 1) + '*cos(' + A + '*y)', fxy: (m + 1) * A + '*x^' + m + '*cos(' + A + '*y)', fxd: (m + 1) + 'x' + (m === 1 ? '' : '^' + m) + ' sin(' + A + 'y)', fyd: A + 'x^' + (m + 1) + ' cos(' + A + 'y)',
+        at: (x, y) => { const C = (m + 1) * A * x ** m; return C === 0 || y === 0 ? String(C) : cg(C, 'cos(' + A * y + ')'); } }; },
       () => { const p = Math.abs(a); return { d: 'ln(' + p + 'x + y²)', f: 'ln(' + p + '*x + y^2)', fx: p + '/(' + p + '*x + y^2)', fy: '2*y/(' + p + '*x + y^2)', fxy: '-' + 2 * p + '*y/(' + p + '*x + y^2)^2', fxd: p + '/(' + p + 'x + y²)', fyd: '2y/(' + p + 'x + y²)', pos: true }; },
       () => ({ d: 'x/(x + y)', f: 'x/(x + y)', fx: 'y/(x + y)^2', fy: '-x/(x + y)^2', fxy: '(x - y)/(x + y)^3', fxd: 'y/(x + y)²', fyd: '−x/(x + y)²', pos: true }),
-      () => ({ d: 'y·cos(xy)', f: 'y*cos(x*y)', fx: '-y^2*sin(x*y)', fy: 'cos(x*y) - x*y*sin(x*y)', fxy: '-2*y*sin(x*y) - x*y^2*cos(x*y)', fxd: '−y² sin(xy)', fyd: 'cos(xy) − xy sin(xy)' }),
+      () => ({ d: 'y·cos(xy)', f: 'y*cos(x*y)', fx: '-y^2*sin(x*y)', fy: 'cos(x*y) - x*y*sin(x*y)', fxy: '-2*y*sin(x*y) - x*y^2*cos(x*y)', fxd: '−y² sin(xy)', fyd: 'cos(xy) − xy sin(xy)',
+        at: (x, y) => { const u = x * y, C2 = -x * y * y; return u === 0 ? String(C2) : cg(-2 * y, 'sin(' + u + ')') + (C2 < 0 ? ' − ' : ' + ') + cg(Math.abs(C2), 'cos(' + u + ')'); } }),
     ];
     return T[rng.int(0, T.length - 1)]();
   }
@@ -411,8 +468,9 @@
     if (s === 'fxy') {
       const pt = P.pos ? [rng.int(1, 3), rng.int(1, 2)] : [rng.int(-2, 2), rng.int(-2, 2)];
       const val = M.evalExpr(P.fxy, { x: pt[0], y: pt[1] });
-      return { surface: s, prompt: 'f(x, y) = ' + P.d + '. Compute f<sub>xy</sub>(' + pt.join(', ') + ').', steps: [exprStep({ label: 'f_xy(' + pt.join(', ') + ')', answer: val, display: M.trimNum(val, 6), rel: 1e-5 })],
-        solution: eq('f_x = ' + P.fxd, 'f_xy = ∂/∂y (f_x) = ' + P.fxy, 'At (' + pt.join(', ') + '): <b>' + M.trimNum(val, 6) + '</b>  (Clairaut: f_yx is the same)'), _check: { f: P.f, d: P.fxy, kind: 'xy', pos: P.pos } };
+      const exact = P.at ? P.at(pt[0], pt[1]) : fr(val), vd = /^-?\d+(\/\d+)?$/.test(exact) ? exact : exact + ' ≈ ' + M.trimNum(val, 4);
+      return { surface: s, prompt: 'f(x, y) = ' + P.d + '. Compute f<sub>xy</sub>(' + pt.join(', ') + ').', steps: [exprStep({ label: 'f_xy(' + pt.join(', ') + ')', answer: val, display: vd, rel: 1e-5 })],
+        solution: eq('f_x = ' + P.fxd, 'f_xy = ∂/∂y (f_x) = ' + P.fxy, 'At (' + pt.join(', ') + '): <b>' + vd + '</b>  (Clairaut: f_yx is the same)'), _check: { f: P.f, d: P.fxy, kind: 'xy', pos: P.pos } };
     }
     const wrt = s === 'fx' ? 'x' : 'y';
     return { surface: s, prompt: 'f(x, y) = ' + P.d + '. Find <b>f<sub>' + wrt + '</sub></b>.',
@@ -458,12 +516,24 @@
     const T = quadF(rng); if (rng.chance(0.4)) T.push([rng.nz(-1, 1), 2, 1]);
     const a = rng.int(-2, 2), b = rng.int(-2, 2);
     const g = [polyEval(polyD(T, 0), [a, b]), polyEval(polyD(T, 1), [a, b])];
-    const s = rng.pick(['dir', 'dir', 'max']);
+    const s = rng.pick(['dir', 'dir', 'max', 'dir3', 'dir3']);
+    if (s === 'dir3') { // f(x, y, z) = a x²y + b yz² + c xz + d x
+      const A = rng.nz(-2, 2), B = rng.nz(-2, 2), C = rng.int(-3, 3), Dc = rng.int(-3, 3);
+      const T3 = [[A, 2, 1, 0], [B, 0, 1, 2], [C, 1, 0, 1], [Dc, 1, 0, 0]];
+      let P, G, tries = 0; do { P = [rng.int(-2, 2), rng.int(-2, 2), rng.int(-2, 2)]; G = [0, 1, 2].map((k) => polyEval(polyD(T3, k), P)); } while (G.every((x) => x === 0) && ++tries < 30);
+      if (G.every((x) => x === 0)) { P = [1, 1, 1]; G = [0, 1, 2].map((k) => polyEval(polyD(T3, k), P)); }
+      const q = rng.pick(QUADS.slice(0, 5)), v = permute(rng, signed(rng, q.slice(0, 3))), m = q[3], Dv = dot(G, v);
+      const mx = radFrac(1, n2(G), 1), Ps = '(' + P.join(', ') + ')';
+      return { surface: s, prompt: 'f(x, y, z) = ' + poly(T3).h + '. At P = ' + Ps + ', find ∇f(P), the directional derivative in the direction of <b>v = ' + vstr(v) + '</b>, and the maximum rate of increase of f at P.',
+        triage: { q: 'What must happen to v first?', a: 'Normalize: u = v/|v|. Then D_u f = ∇f · u. The maximum rate is |∇f|.' },
+        steps: [vecStep({ label: '∇f' + Ps, answer: G, placeholder: '<f_x, f_y, f_z>' }), exprStep({ label: 'D_u f', answer: Dv / m, display: fr(Dv / m), traps: [{ id: 'dir_unit', value: Dv }] }), exprStep({ label: 'Max rate', answer: mx.asc, display: mx.disp, traps: [{ id: 'norm_sq', value: n2(G) }] })],
+        solution: eq('f_x = ' + poly(polyD(T3, 0)).h + ', f_y = ' + poly(polyD(T3, 1)).h + ', f_z = ' + poly(polyD(T3, 2)).h, '∇f' + Ps + ' = ' + vstr(G), '|v| = ' + m + ', D_u f = ∇f·v/|v| = ' + Dv + '/' + m + ' = <b>' + fr(Dv / m) + '</b>', 'Max rate = |∇f| = √' + n2(G) + ' = <b>' + mx.disp + '</b>') };
+    }
     if (s === 'max' && (g[0] || g[1])) {
       const m = radFrac(1, n2(g), 1);
-      return { surface: s, prompt: 'f(x, y) = ' + poly(T).h + '. At (' + a + ', ' + b + '), in which direction does f increase fastest, and what is that maximum rate?',
-        steps: [vecStep({ label: '∇f(' + a + ', ' + b + ')', answer: g }), vecStep({ label: 'Direction (any positive multiple)', answer: g, parallel: true }), exprStep({ label: 'Max rate', answer: m.asc, display: m.disp, traps: [{ id: 'norm_sq', value: n2(g) }] })],
-        solution: eq('∇f = ⟨' + poly(polyD(T, 0)).h + ', ' + poly(polyD(T, 1)).h + '⟩ → ' + vstr(g), 'Fastest increase along ∇f; rate = |∇f| = <b>' + m.disp + '</b>') + '<p class="aside">The gradient is perpendicular to the level curve through the point.</p>' };
+      return { surface: s, prompt: 'f(x, y) = ' + poly(T).h + '. At (' + a + ', ' + b + '), in which direction (as a unit vector) does f increase fastest, and what is that maximum rate?',
+        steps: [vecStep({ label: '∇f(' + a + ', ' + b + ')', answer: g }), vecStep({ label: 'Unit vector in that direction', answer: scl(1 / Math.sqrt(n2(g)), g), display: '∇f/|∇f| = ' + vstr(g) + '/' + m.disp }), exprStep({ label: 'Max rate', answer: m.asc, display: m.disp, traps: [{ id: 'norm_sq', value: n2(g) }] })],
+        solution: eq('∇f = ⟨' + poly(polyD(T, 0)).h + ', ' + poly(polyD(T, 1)).h + '⟩ → ' + vstr(g), 'Fastest increase along u = ∇f/|∇f| = ' + vstr(g) + '/' + m.disp + ' (not −∇f, which is fastest decrease); rate = |∇f| = <b>' + m.disp + '</b>') + '<p class="aside">The gradient is perpendicular to the level curve through the point.</p>' };
     }
     const [p, q, r] = rng.pick([[3, 4, 5], [1, 2, null], [5, 12, 13], [1, 1, null], [6, 8, 10]]);
     const u = [p * rng.sign(), q * rng.sign()], un2 = n2(u);
@@ -546,14 +616,15 @@
       disp = poly([[a, 2, 0], [b, 1, 1], [c, 0, 2], [d, 1, 0], [e, 0, 1]]).h; pts = [[p, q]]; H = () => [2 * a, b, 2 * c];
     }
     const pick = pts[rng.int(0, pts.length - 1)];
+    const where = pts.length === 1 ? 'that point' : '(' + pick.map(fr).join(', ') + ')'; // a lone critical point is not revealed in the prompt
     const [fxx, fxy, fyy] = H(pick); const D = fxx * fyy - fxy * fxy;
     const cls = D < 0 ? 2 : D > 0 ? (fxx > 0 ? 0 : 1) : 3;
     const opts = ['local minimum', 'local maximum', 'saddle point', 'test inconclusive'];
     const ptsAsc = pts.map((p) => '(' + p.map(fr).join(', ') + ')').join(', ');
-    return { surface: fam, points: 10, prompt: 'f(x, y) = <b>' + disp + '</b>. Find all critical points, then classify the one at (' + pick.map(fr).join(', ') + ').',
+    return { surface: fam, points: 10, prompt: 'f(x, y) = <b>' + disp + '</b>. Find all critical points, then classify ' + (pts.length === 1 ? 'it' : 'the one at ' + where) + '.',
       triage: { q: 'Plan?', a: 'Solve f_x = 0 and f_y = 0 together (keep ± roots). D = f_xx f_yy − f_xy² at each point.' },
       steps: [{ kind: 'pts', label: 'All critical points', answer: pts, display: ptsAsc, rel: 1e-6, traps: half ? [{ id: 'half_roots', value: half }] : [] },
-        exprStep({ label: 'D at (' + pick.map(fr).join(', ') + ')', answer: D }),
+        exprStep({ label: 'D at ' + where, answer: D }),
         { kind: 'choice', label: 'Classification', options: opts, answer: cls, traps: cls === 0 ? [{ id: 'saddle_mimic', value: 1 }, { id: 'saddle_mimic', value: 2 }] : cls === 1 ? [{ id: 'saddle_mimic', value: 0 }] : cls === 2 ? [{ id: 'saddle_mimic', value: 0 }, { id: 'saddle_mimic', value: 1 }] : [] }],
       solution: eq('Critical points: <b>' + ptsAsc + '</b>', 'At (' + pick.map(fr).join(', ') + '): f_xx = ' + fxx + ', f_yy = ' + fyy + ', f_xy = ' + fxy + ', D = ' + D, '→ <b>' + opts[cls] + '</b>') };
   } });
@@ -565,7 +636,7 @@
       const fmin = -(c * c), fmax = R * R + 2 * R * c;
       return { surface: 'disk', points: 10, prompt: 'Find the absolute maximum and minimum of f(x, y) = x² + y² ' + (P[0] < 0 ? '+ ' : '− ') + 2 * Math.abs(P[0]) + 'x ' + (P[1] < 0 ? '+ ' : '− ') + 2 * Math.abs(P[1]) + 'y on the disk x² + y² ≤ ' + R * R + '.',
         triage: { q: 'Where can extrema hide?', a: 'Interior critical points and the boundary circle (parametrize or Lagrange).' },
-        steps: [exprStep({ label: 'Absolute max', answer: fmax, traps: [{ id: 'boundary_blind', value: R * R }] }), exprStep({ label: 'Absolute min', answer: fmin, traps: [{ id: 'boundary_blind', value: R * R - 2 * R * c }] })],
+        steps: [exprStep({ label: 'Absolute max', answer: fmax, traps: [{ id: 'boundary_blind', value: fmin }] }), exprStep({ label: 'Absolute min', answer: fmin, traps: [{ id: 'boundary_blind', value: R * R - 2 * R * c }] })],
         solution: eq('Interior: ∇f = 0 at (' + P.join(', ') + ') (inside), f = ' + fmin, 'Boundary: f = ' + R * R + ' − 2(' + P[0] + 'x + ' + P[1] + 'y), extremes ' + R * R + ' ∓ 2·' + R + '·' + c + ' → ' + (R * R - 2 * R * c) + ' and ' + fmax, 'Max <b>' + fmax + '</b>, min <b>' + fmin + '</b>') };
     }
     // rectangle [0,A]x[0,B], f = x² + y² − 2px − 2qy + k xy? keep separable plus cross-free for hand work
@@ -584,7 +655,15 @@
   } });
 
   add({ id: 'math231.lagrange', topic: '14', name: 'Lagrange multipliers', weight: 1.9, cat: 'L', family: 'opt', gen(rng) {
-    const fam = rng.pick(['linear-circle', 'xy-circle', 'dist-plane', 'xyz-sum', 'sumsq-hyperbola']);
+    const fam = rng.pick(['linear-circle', 'xy-circle', 'dist-plane', 'xyz-sum', 'sumsq-hyperbola', 'linear-sphere']);
+    if (fam === 'linear-sphere') {
+      const q = rng.pick(QUADS.slice(0, 5)), n = permute(rng, signed(rng, q.slice(0, 3))), m = q[3], R = rng.int(1, 3);
+      const Pm = scl(R / m, n);
+      return { surface: fam, points: 10, prompt: 'Use Lagrange multipliers to find the maximum and minimum of f(x, y, z) = ' + poly([[n[0], 1, 0, 0], [n[1], 0, 1, 0], [n[2], 0, 0, 1]]).h + ' subject to x² + y² + z² = ' + R * R + '.',
+        triage: { q: 'System?', a: '∇f = λ∇g: ' + vstr(n) + ' = 2λ⟨x, y, z⟩, with x² + y² + z² = ' + R * R + '.' },
+        steps: [exprStep({ label: 'Maximum value', answer: m * R, traps: [{ id: 'lambda_lure', value: m / (2 * R) }] }), exprStep({ label: 'Minimum value', answer: -m * R, traps: [{ id: 'lambda_lure', value: -m / (2 * R) }] }), vecStep({ label: 'Point where max occurs', answer: Pm, placeholder: '(x, y, z)' })],
+        solution: eq('⟨x, y, z⟩ = (1/(2λ))' + vstr(n) + ' → x² + y² + z² = ' + m * m + '/(4λ²) = ' + R * R + ' → λ = ±' + fr(m / (2 * R)), 'Points ±(' + Pm.map(fr).join(', ') + '); f = ±' + m * m + '·' + fr(R / m) + ' = ±' + m * R, 'Max <b>' + m * R + '</b>, min <b>' + -m * R + '</b>') };
+    }
     if (fam === 'linear-circle') {
       const [a, b, c] = rng.pick(PAIRS), r = rng.int(1, 3), sa = rng.sign(), sb = rng.sign();
       const A = a * sa, Bv = b * sb;
@@ -623,7 +702,7 @@
     ['If f_x and f_y both exist at P, then f is differentiable at P.', false, 'Partials can exist without differentiability (e.g. xy/(x²+y²) at the origin). Continuous partials near P are sufficient.'],
     ['If f_x and f_y exist and are continuous near P, then f is differentiable at P.', true, 'That is the differentiability criterion (Theorem in 14.4).'],
     ['If f is differentiable at P, then f is continuous at P.', true, 'Differentiable ⇒ continuous.'],
-    ['The gradient ∇f(P) is perpendicular to the level curve of f through P.', true, 'Directional derivative along the level curve is 0 = ∇f·T.'],
+    ['If ∇f(P) ≠ 0, then ∇f(P) is perpendicular to the level curve of f through P.', true, 'Directional derivative along the level curve is 0 = ∇f·T.'],
     ['The maximum directional derivative of f at P equals |∇f(P)| and occurs in the direction of ∇f(P).', true, 'D_u f = |∇f| cos θ is largest at θ = 0.'],
     ['If ∇f(P) = 0, then f has a local extremum at P.', false, 'Saddle points also have ∇f = 0 (e.g. x² − y² at the origin).'],
     ['If the limit of f along every line y = mx through (0,0) is L, then lim f = L.', false, 'Counterexample: xy²/(x² + y⁴) is 0 on every line but ½ along x = y².'],
@@ -644,7 +723,7 @@
   add({ id: 'math231.tf', topic: '14', name: 'True/false with reasons', weight: 1.0, cat: 'C', family: 'concept', gen(rng) {
     const i = rng.int(0, TF.length - 1), t = TF[i];
     return { surface: 'tf' + i, prompt: 'True or false? Give a one-line reason or counterexample.<br><b>' + t[0] + '</b>',
-      steps: [{ kind: 'tf', answer: t[1], reason: t[2], traps: /saddle|line y = mx/.test(t[0]) ? [{ id: /saddle/.test(t[2]) ? 'saddle_mimic' : 'one_path', value: !t[1] }] : [] }],
+      steps: [{ kind: 'tf', answer: t[1], reason: t[2], traps: /saddle|line y = mx/.test(t[0]) ? [{ id: /saddle/.test(t[0]) ? 'saddle_mimic' : 'one_path', value: !t[1] }] : [] }],
       solution: '<p><b>' + (t[1] ? 'True' : 'False') + '.</b> ' + t[2] + '</p>' };
   } });
 

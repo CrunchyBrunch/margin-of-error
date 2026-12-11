@@ -129,8 +129,8 @@
     return { surface: s === 'inclass' ? 'inclass' : 'ML', points: 8, source: s === 'inclass' ? 'In-class problem 4' : canon ? 'HW 7 #11 (exitance & luminance)' : null,
       prompt: 'A Lambertian surface with <b>' + Math.round(rho * 100) + '%</b> reflectance is illuminated to <b>' + Efc + ' fc</b>. Find its exitance and luminance (SI and US units).',
       triage: { q: 'Chain?', a: 'M = ρE; L = M/π. In foot-lamberts, L (fL) equals M (lm/ft²) numerically.' },
-      steps: [num({ label: 'M (US)', answer: Mft, units: units(U.lmft2, [U.lmm2, U.fc, U.cdft2]), traps: [{ id: 'rho_flip', value: Efc / rho }] }),
-        num({ label: 'M (SI)', answer: Mm, units: units(U.lmm2, [U.lmft2, U.lx, U.cdm2]), traps: [{ id: 'unit_drift', value: Mft / FC }] }),
+      steps: [num({ label: 'M (US)', answer: Mft, units: units(U.lmft2, [U.lmm2, U.cdft2]), traps: [{ id: 'rho_flip', value: Efc / rho }] }),
+        num({ label: 'M (SI)', answer: Mm, units: units(U.lmm2, [U.lmft2, U.cdm2]), traps: [{ id: 'unit_drift', value: Mft / FC }] }),
         num({ label: 'L (SI)', answer: Lm, units: units(U.cdm2, [U.cdft2, U.fL, U.lmm2]), traps: [{ id: 'missing_pi', value: Mm }, { id: 'unit_drift', value: Lft }] }),
         num({ label: 'L (fL)', answer: Mft, units: units(U.fL, [U.cdft2, U.cdm2]), traps: [{ id: 'missing_pi', value: Lft }] })],
       solution: eq('M = ρE = ' + rho + ' × ' + Efc + ' = <b>' + plain(Mft, 3) + ' lm/ft²</b> = <b>' + plain(Mm, 3) + ' lm/m²</b>', 'L = M/π = <b>' + plain(Lm, 3) + ' cd/m²</b> = ' + plain(Lft, 3) + ' cd/ft² = <b>' + plain(Mft, 3) + ' fL</b>') };
@@ -141,7 +141,7 @@
     if (s === 'sphere') {
       const I = rng.pick([500, 1000, 3000, 5000]), din = rng.pick([2, 3, 4, 6]);
       const r = (din / 2) * 0.0254, L = I / (Math.PI * r * r);
-      return { surface: s, source: I === 3000 && din === 4 ? 'HW 7 #8 (luminance)' : null, prompt: 'A <b>' + din + '-inch diameter</b> sphere emits <b>' + I + ' cd</b> uniformly. What is its luminance?',
+      return { surface: s, source: I === 3000 && din === 4 ? 'HW 7 #8 (luminance)' : null, prompt: 'A <b>' + din + '-inch diameter</b> sphere emits <b>' + I + ' cd</b> uniformly. What is its luminance (in cd/m²)?',
         steps: [num({ label: 'L', answer: L, units: units(U.cdm2, [U.cdft2, U.fL, U.cd]), traps: [{ id: 'flat_viewer', value: I / (4 * Math.PI * r * r) }, { id: 'flat_viewer', value: I / (Math.PI * Math.pow(din * 0.0254, 2)) }] })],
         solution: eq('Projected area of a sphere = disk: πr² with r = ' + din / 2 + ' in = ' + plain(r, 4) + ' m', 'L = I / A_p = ' + I + ' / ' + sig(Math.PI * r * r, 3) + ' = <b>' + sig(L, 3) + ' cd/m²</b>') };
     }
@@ -149,7 +149,7 @@
     const side = canon ? 2 : rng.pick([1, 2]), len = canon ? 2 : rng.pick([2, 4]), V = canon ? rng.pick([45, 75]) : rng.pick([45, 55, 65, 75]);
     const I = canon ? (V === 45 ? 565 : 181) : rng.pick([150, 250, 400, 650, 900]);
     const A = side * len * FT * FT, L = I / (A * Math.cos(V * D));
-    return { surface: 'panel', source: canon ? 'HW 8 #8' : null, prompt: 'A <b>' + side + ' ft × ' + len + ' ft</b> flat lensed panel has a maximum intensity of <b>' + I + ' cd</b> at <b>' + V + '°</b> from vertical. What is its luminance in that direction?',
+    return { surface: 'panel', source: canon ? 'HW 8 #8' : null, prompt: 'A <b>' + side + ' ft × ' + len + ' ft</b> flat lensed panel has a maximum intensity of <b>' + I + ' cd</b> at <b>' + V + '°</b> from vertical. What is its luminance in that direction (in cd/m²)?',
       steps: [num({ label: 'L', answer: L, units: units(U.cdm2, [U.cdft2, U.fL, U.cd]), traps: [{ id: 'flat_viewer', value: I / A }, { id: 'unit_drift', value: I / (side * len * Math.cos(V * D)) }] })],
       solution: eq('A = ' + side * len + ' ft² = ' + plain(A, 4) + ' m²; projected area at V = A cos V', 'L = I / (A cos V) = ' + I + ' / (' + plain(A, 4) + ' cos ' + V + '°) = <b>' + Math.round(L).toLocaleString() + ' cd/m²</b>') };
   } });
@@ -192,11 +192,11 @@
   add({ id: 'ae311.efficacy', topic: 'PH', name: 'Efficacy & power density', weight: 0.8, cat: 'S', family: 'photometry', gen(rng) {
     if (rng.chance(0.55)) {
       const F = rng.pick([800, 1100, 1600, 2600, 4000]), W = rng.pick([8, 10, 12, 16, 20, 35]);
-      return { surface: 'eta', source: F === 1600 && W === 16 ? 'HW 7 #15' : null, prompt: 'A lamp produces <b>' + F + ' lm</b> at <b>' + W + ' W</b>. What is its luminous efficacy?', steps: [num({ label: 'η', answer: F / W, units: units(U.lmW, [U.W, U.lm, '%']), traps: [{ id: 'blind_watt', value: W / F }] })], solution: eq('η = Φ / P = ' + F + ' / ' + W + ' = <b>' + plain(F / W, 3) + ' lm/W</b>') };
+      return { surface: 'eta', source: F === 1600 && W === 16 ? 'HW 7 #15' : null, prompt: 'A lamp produces <b>' + F + ' lm</b> at <b>' + W + ' W</b>. What is its luminous efficacy?', steps: [num({ label: 'η', answer: F / W, units: units(U.lmW, [U.W, U.lm, '%']) })], solution: eq('η = Φ / P = ' + F + ' / ' + W + ' = <b>' + plain(F / W, 3) + ' lm/W</b>') };
     }
     const n = rng.int(8, 30), w = rng.pick([20, 28, 35, 40, 50]), A = rng.pick([600, 800, 1000, 1200, 1500]);
     const lpd = (n * w) / A;
-    return { surface: 'lpd', prompt: 'A space of <b>' + A + ' ft²</b> has <b>' + n + '</b> luminaires at <b>' + w + ' W</b> each. What is its lighting power density?', steps: [num({ label: 'LPD', answer: lpd, units: units('W/ft²', ['W', 'lm/ft²', 'ft²/W']), traps: [{ id: 'blind_watt', value: A / (n * w) }] })], solution: eq('LPD = total W / area = ' + n * w + ' / ' + A + ' = <b>' + plain(lpd, 3) + ' W/ft²</b> (compare with the ASHRAE 90.1 allowance for the space type)') };
+    return { surface: 'lpd', prompt: 'A space of <b>' + A + ' ft²</b> has <b>' + n + '</b> luminaires at <b>' + w + ' W</b> each. What is its lighting power density?', steps: [num({ label: 'LPD', answer: lpd, units: units('W/ft²', ['W', 'lm/ft²', 'ft²/W']) })], solution: eq('LPD = total W / area = ' + n * w + ' / ' + A + ' = <b>' + plain(lpd, 3) + ' W/ft²</b> (compare with the ASHRAE 90.1 allowance for the space type)') };
   } });
 
   add({ id: 'ae311.sun', topic: 'PH', name: 'Sun angle: roof vs. window', weight: 0.6, cat: 'S', family: 'illuminance', gen(rng) {
@@ -227,14 +227,14 @@
       const ww = 2 * Math.PI * (Math.cos((VV - 2.5) * D) - Math.cos((VV + 2.5) * D));
       return { surface: 'axial', points: 6, source: canon ? 'HW 8 #6 (axial)' : null, prompt: 'An <b>axially symmetric</b> luminaire has <b>' + I + ' cd</b> at vertical angle <b>' + VV + '°</b> (data every 5°). How many lumens are in the 5° band centred on ' + VV + '°?',
         triage: { q: 'Solid angle of the band?', a: 'ω = 2π[cos(V − 2.5°) − cos(V + 2.5°)]; lumens = I·ω.' },
-        steps: [num({ label: 'ω', answer: ww, units: units(U.sr, [U.deg, U.lm]), traps: [{ id: 'band_blunder', value: 2 * Math.PI * (Math.cos(VV * D) - Math.cos((VV + 5) * D)) }] }), num({ label: 'Zonal lumens', answer: I * ww, units: units(U.lm, P1), traps: [{ id: 'band_blunder', value: I * 4 * Math.PI }] })],
+        steps: [num({ label: 'ω', answer: ww, tol: { rel: 0.05 }, units: units(U.sr, [U.deg, U.lm]), traps: [{ id: 'band_blunder', value: 2 * Math.PI * (Math.cos(VV * D) - Math.cos((VV + 5) * D)) }] }), num({ label: 'Zonal lumens', answer: I * ww, tol: { rel: 0.05 }, units: units(U.lm, P1), traps: [{ id: 'band_blunder', value: I * 4 * Math.PI }] })],
         solution: eq('ω = 2π[cos ' + (VV - 2.5) + '° − cos ' + (VV + 2.5) + '°] = ' + ww.toFixed(5) + ' sr', 'Φ = ' + I + ' × ' + ww.toFixed(5) + ' = <b>' + plain(I * ww, 4) + ' lm</b>') };
     }
     const Is = [rng.int(500, 1500), rng.int(500, 1500), rng.int(400, 1200), rng.int(400, 1200), rng.int(300, 1000)];
     const mean = (Is[0] + 2 * (Is[1] + Is[2] + Is[3]) + Is[4]) / 8;
-    return { surface: 'quad', points: 7, source: 'HW 8 #6 (quadrilateral) format', prompt: 'A <b>quadrilaterally symmetric</b> luminaire at V = <b>' + V + '°</b> has I = ' + Is.join(', ') + ' cd at H = 0°, 22.5°, 45°, 67.5°, 90°. Find the zonal lumens in the 5° band centred on ' + V + '°.',
+    return { surface: 'quad', points: 7, source: 'HW 8 #6 (quadrilateral) format', prompt: 'A <b>quadrilaterally symmetric</b> luminaire at V = <b>' + V + '°</b> has I = ' + Is.join(', ') + ' cd at H = 0°, 22.5°, 45°, 67.5°, 90°. Average over the 0–90° quadrant with the trapezoidal rule (end values half weight), then find the zonal lumens in the 5° band centred on ' + V + '°.',
       triage: { q: 'Average intensity around the cone?', a: 'Quadrilateral symmetry: Ī = [I₀ + 2(I₂₂.₅ + I₄₅ + I₆₇.₅) + I₉₀] / 8.' },
-      steps: [num({ label: 'Ī', answer: mean, units: units(U.cd, P1), traps: [{ id: 'band_blunder', value: Is.reduce((a, b) => a + b, 0) / 5 }] }), num({ label: 'Zonal lumens', answer: mean * w, units: units(U.lm, P1) })],
+      steps: [num({ label: 'Ī', answer: mean, units: units(U.cd, P1), traps: [{ id: 'band_blunder', value: Is.reduce((a, b) => a + b, 0) / 5 }] }), num({ label: 'Zonal lumens', answer: mean * w, tol: { rel: 0.05 }, units: units(U.lm, P1) })],
       solution: eq('Ī = [' + Is[0] + ' + 2(' + Is[1] + ' + ' + Is[2] + ' + ' + Is[3] + ') + ' + Is[4] + '] / 8 = ' + plain(mean, 5) + ' cd', 'ω = ' + w.toFixed(5) + ' sr → Φ = <b>' + plain(mean * w, 4) + ' lm</b>') };
   } });
 

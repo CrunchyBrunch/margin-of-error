@@ -93,7 +93,7 @@
     const h3 = rng.int(30, 45), h1 = h3 + rng.pick([60, 64, 70, 75, 80]), h2 = h1 + rng.pick([12, 15, 16, 20]);
     const RE = h1 - h3, Q = tons * 12000, mdot = Q / RE, Wbh = mdot * (h2 - h1), Wkw = Wbh / 3413;
     return { surface: 'ip', points: 8,
-      prompt: 'A <b>' + tons + '-ton</b> system runs the cycle h₁ = ' + h1 + ', h₂ = ' + h2 + ', h₃ = ' + h3 + ' Btu/lb. Find the refrigerant mass flow rate and the compressor power in kW.',
+      prompt: 'A <b>' + tons + '-ton</b> system runs the cycle h₁ = ' + h1 + ', h₂ = ' + h2 + ', h₃ = ' + h3 + ' Btu/lb. Find the refrigerant mass flow rate (lb/h) and the compressor power in kW.',
       triage: { q: 'How does capacity set the flow?', a: 'Q̇ = ṁ·RE with Q̇ = tons × 12,000 Btu/h, so ṁ = Q̇ / (h₁ − h₄).' },
       steps: [num({ label: 'ṁ', answer: mdot, units: units(U.lbh, [U.kgs, U.blb, U.bh]), traps: [{ id: 'ton_trap', value: tons / RE }, { id: 'state_scrambler', value: Q / (h2 - h3) }] }),
         num({ label: 'Ẇ_comp', answer: Wkw, units: units(U.kw, [U.bh, U.w, U.tons]), traps: [{ id: 'missing_3413', value: Wbh }, { id: 'missing_3413', value: Wbh / 1000 }] })],
@@ -166,8 +166,8 @@
       steps: [
         num({ label: 'Space heating load', answer: load, units: units(U.bh, [U.kw, U.kwh]) }),
         num({ label: 'Heat-pump capacity', answer: cap, units: units(U.bh, [U.kw, U.kwh]) }),
-        num({ label: 'Run fraction of the hour', answer: frac * 100, tol: { abs: 0.6 }, sig: false, units: units(U.pct, [U.none, U.kw]) }),
-        num({ label: 'Resistance heat', answer: Pres, tol: { abs: 0.005, rel: 0.01 }, sig: false, units: units(U.kw, [U.bh, U.kwh]), traps: short > 0 ? [{ id: 'missing_3413', value: short }] : [] }),
+        num({ label: 'Run fraction of the hour (in %)', answer: frac * 100, tol: { abs: 0.6 }, sig: false, units: units(U.pct, [U.none, U.kw]) }),
+        num({ label: 'Resistance heat', answer: Pres, tol: { abs: 0.035 }, sig: false, units: units(U.kw, [U.bh, U.kwh]), traps: short > 0 ? [{ id: 'missing_3413', value: short }] : [] }),
         num({ label: 'Bin energy', answer: E, units: units(U.kwh, [U.kw, U.bh]), traps: [{ id: 'full_time', value: (pfull + Pres) * hours }, { id: 'missing_3413', value: (Php + short) * hours }] }),
       ],
       solution: eq('Load = (' + C.design.toLocaleString() + '/65)(65 − ' + T + ') = ' + plain(C.perDeg, 4) + ' × ' + (65 - T) + ' = <b>' + Math.round(load).toLocaleString() + ' Btu/h</b>',

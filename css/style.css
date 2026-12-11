@@ -8,7 +8,7 @@
   --line-2: #2f4157;
   --fg: #e8eef6;
   --fg-2: #a9b6c6;
-  --fg-3: #6f8094;
+  --fg-3: #7f90a5;
   --amber: #ffb547;
   --amber-2: #ff8f1f;
   --ok: #46e3a6;
@@ -505,3 +505,31 @@ body.nomotion #scope { display: none; }
 .mat::after { right: -2px; border-left: 0; border-radius: 0 4px 4px 0; }
 .mat td.aug { border-left: 1.5px dashed var(--fg-3); }
 .matwrap { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
+
+/* ---------- coach ---------- */
+.coach { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; margin-bottom: 14px;
+  border-color: hsl(var(--h) 60% 45% / .55); background: linear-gradient(100deg, hsl(var(--h) 60% 22% / .45), var(--ink-1) 60%); }
+.coach-main { flex: 1 1 320px; min-width: 0; }
+.coach-pick { font-size: 15px; margin-top: 3px; }
+.coach-pick b { font: 700 17px var(--f-display); letter-spacing: .06em; text-transform: uppercase; color: hsl(var(--h) 78% 70%); }
+.coach-note { flex: 1 1 100%; font-size: 13.5px; color: var(--warn); border-top: 1px solid var(--line); padding-top: 8px; }
+
+/* ---------- brief ---------- */
+.brief-list { display: grid; gap: 8px; }
+.brief-item { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--ink-1); }
+.brief-item.done { opacity: .6; }
+.printonly { display: none; }
+@media print {
+  #scope, #grain, .top, .tabs, .noprint, .toast { display: none !important; }
+  body { background: #fff; color: #000; font-size: 11pt; }
+  .printonly { display: block; }
+  .card, .brief-item, .empty { background: none !important; box-shadow: none !important; border-color: #999 !important; color: #000; }
+  .dim, .muted, .kicker, .chip { color: #222 !important; }
+  .chip { border-color: #999; background: none; }
+  .brief-item { break-inside: avoid; }
+  details.sol > summary { display: none; }
+  details.sol:not([open]) > *:not(summary) { display: block; }
+}
+.btn.on { border-color: var(--amber); color: var(--amber); background: #ffb5471a; }
+.errtag { margin: 8px 0 4px; }
+.errtag .row { gap: 6px; margin-top: 6px; }

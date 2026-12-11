@@ -46,10 +46,15 @@
   const CONSTS = { pi: Math.PI, e: Math.E };
   const VARS = ['x', 'y', 'z', 't', 'u', 'v', 's', 'r', 'w', 'a', 'b', 'c', 'k', 'n', 'θ', 'λ'];
 
+  const SUPMAP = { '⁻': '-', '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
   function normalize(src) {
     return String(src)
       .replace(/[×·∙⋅]/g, '*').replace(/[−–—]/g, '-').replace(/÷/g, '/')
-      .replace(/π/g, 'pi').replace(/√/g, 'sqrt').replace(/²/g, '^2').replace(/³/g, '^3')
+      .replace(/π/g, 'pi').replace(/√/g, 'sqrt')
+      // superscripts: x² → x^(2), x⁻¹ → x^(-1)
+      .replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (m) => '^(' + m.replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => SUPMAP[c]) + ')')
+      // |x| → abs(x) (no nesting)
+      .replace(/\|([^|]+)\|/g, 'abs($1)')
       .replace(/\*\*/g, '^').replace(/\s+/g, ' ').trim();
   }
 
@@ -98,7 +103,7 @@
       if (a) {
         const aEnd = a.t === 'num' || a.t === 'var' || a.t === 'const' || (a.t === 'op' && a.v === ')');
         const bStart = b.t === 'num' || b.t === 'var' || b.t === 'const' || b.t === 'fn' || (b.t === 'op' && b.v === '(');
-        if (aEnd && bStart) out.push({ t: 'op', v: '*' });
+        if (aEnd && bStart) out.push({ t: 'op', v: '*', implicit: true });
       }
       out.push(b);
     }
@@ -143,11 +148,20 @@
       if (t.t === 'var') { const name = t.v; return (env) => { if (!env || !(name in env)) throw new Error('Unknown variable ' + name); return env[name]; }; }
       if (t.t === 'fn') {
         const f = FUNCS[t.v];
+        // sin^2(x) / sin^2 x means (sin x)^2
+        let fexp = null;
+        if (peek() && peek().t === 'op' && peek().v === '^') { eat(); fexp = primary(); if (peek() && peek().implicit) eat(); }
         let arg;
         if (peek() && peek().t === 'op' && peek().v === '(') { eat('('); arg = expr(); eat(')'); }
-        else arg = power();
-        // allow sin^2(x) style? keep simple
-        return (env) => f(arg(env));
+        else {
+          // No parentheses: the argument is the whole implicit product ("sin 2x" = sin(2x), "cos xy" = cos(xy)),
+          // stopping at an explicit operator or the next function ("sin x cos y" = sin(x)·cos(y)).
+          arg = power();
+          // Radicals and abs take only the next factor: "√3 e^t" = √3·e^t, "√2 x" = √2·x.
+          while (t.v !== 'sqrt' && t.v !== 'abs' && peek() && peek().implicit && toks[p + 1] && toks[p + 1].t !== 'fn') { eat(); const a = arg, b = power(); arg = (env) => a(env) * b(env); }
+        }
+        const g = (env) => f(arg(env));
+        return fexp ? (env) => Math.pow(g(env), fexp(env)) : g;
       }
       if (t.t === 'op' && t.v === '(') { const e = expr(); eat(')'); return e; }
       throw new Error('Unexpected "' + t.v + '"');
