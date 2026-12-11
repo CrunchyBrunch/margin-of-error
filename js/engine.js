@@ -240,7 +240,7 @@
       log: [], // recent attempts (trimmed)
       unknownErrors: [],
       disputes: [],
-      settings: { sound: true, motion: true, sessionMin: 25 },
+      settings: { sound: true, music: true, musicVol: 0.6, sfxVol: 0.8, motion: true, sessionMin: 25 },
       heldOut: {},
     };
   }
@@ -254,7 +254,7 @@
   M.state = () => S;
   M.resetAll = function () { S = freshState(); M.save(); };
   M.exportJSON = () => JSON.stringify(S, null, 1);
-  M.importJSON = function (txt) { const o = JSON.parse(txt); if (!o || typeof o !== 'object' || !o.kc) throw new Error('Not a Margin of Error save'); S = Object.assign(freshState(), o); M.save(); };
+  M.importJSON = function (txt) { const o = JSON.parse(txt); if (!o || typeof o !== 'object' || !o.kc) throw new Error('Not a Margin of Error save'); S = Object.assign(freshState(), o); S.settings = Object.assign(freshState().settings, o.settings || {}); M.save(); };
   M.useMemoryState = function () { S = freshState(); return S; }; // tests
 
   // ---------- Mastery model ----------

@@ -45,6 +45,16 @@
     f.style.left = Math.min(innerWidth - 120, r.left + r.width / 2 - 40) + 'px'; f.style.top = Math.max(70, Math.min(innerHeight - 80, r.top)) + 'px';
     document.body.appendChild(f); setTimeout(() => f.remove(), 1200);
   }
+  // Score flies from the verdict into the HUD Insight counter (falls back to a simple float)
+  function flyDelta(txt, cls) {
+    const from = $('.fb .verdict .delta'), to = $('#ins');
+    if (!from || !to || !M.motionOn()) return floatText(txt, cls);
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    const f = document.createElement('div'); f.className = 'fly ' + cls; f.textContent = txt;
+    f.style.left = a.left + 'px'; f.style.top = a.top + 'px';
+    f.style.setProperty('--dx', (b.right - a.right).toFixed(0) + 'px'); f.style.setProperty('--dy', (b.top - a.top).toFixed(0) + 'px');
+    document.body.appendChild(f); setTimeout(() => f.remove(), 950);
+  }
   // In-page dialog (prompt/confirm are blocked in sandboxed frames and ugly on phones)
   function dialog(o) {
     return new Promise((resolve) => {
@@ -75,9 +85,30 @@
     const on = (k) => (UI.screen === k || (k === 'home' && (UI.screen === 'run' || UI.screen === 'debrief')) ? 'on' : '');
     return '<header class="top"><button class="brand" data-act="go" data-to="home" aria-label="Home"><b>Margin <i>of</i> Error</b><small>— know whether you know</small></button>' +
       '<nav>' + nav.map(([k, l]) => '<button class="' + on(k) + '" data-act="go" data-to="' + k + '">' + l + '</button>').join('') + '</nav>' +
-      '<button class="iconbtn" data-act="sound" aria-label="Toggle sound" title="Sound">' + (S().settings.sound ? ICON.sound : ICON.mute) + '</button></header>' +
+      '<div class="audiowrap"><button class="iconbtn" id="soundbtn" data-act="audio-menu" aria-label="Sound settings" aria-expanded="' + !!UI.audioOpen + '" title="Sound (M mutes music)">' + soundIcon() + '</button>' + audioPanel() + '</div></header>' +
       '<main id="main">' + content + '</main>' +
       '<nav class="tabs" aria-label="Sections">' + nav.map(([k, l]) => '<button class="' + on(k) + '" data-act="go" data-to="' + k + '">' + ICON[k] + l + '</button>').join('') + '</nav>';
+  }
+  function soundIcon() { const st = S().settings; return st.sound ? ICON.sound : ICON.mute; }
+  function audioControls() {
+    const st = S().settings;
+    const sl = (k, v, label, dis) => '<input type="range" min="0" max="100" step="1" value="' + Math.round(v * 100) + '" style="--v:' + Math.round(v * 100) + '%" data-act="vol" data-k="' + k + '" aria-label="' + label + ' volume" ' + (dis ? 'disabled' : '') + '>';
+    return '<label class="sw"><input type="checkbox" data-act="set" data-k="sound" ' + (st.sound ? 'checked' : '') + '><span>Sound</span></label>' +
+      '<div class="vol"><label class="sw"><input type="checkbox" data-act="set" data-k="music" ' + (st.music ? 'checked' : '') + ' ' + (st.sound ? '' : 'disabled') + '><span>Music</span></label>' + sl('musicVol', st.musicVol, 'Music', !st.sound || !st.music) + '</div>' +
+      '<div class="vol"><span class="sw"><span>Effects</span></span>' + sl('sfxVol', st.sfxVol, 'Effects', !st.sound) + '</div>';
+  }
+  function audioPanel() {
+    return '<div class="audiopop card" id="audiopop" role="group" aria-label="Sound settings" ' + (UI.audioOpen ? '' : 'hidden') + '>' + audioControls() +
+      '<p class="muted">While you solve, the score drops to a steady pad: no melody to compete with your working memory. Mock exams stay near-silent. <span class="kbd">M</span> mutes music.</p></div>';
+  }
+  function syncAudioUI() {
+    $$('.audiopop, .audioset').forEach((el) => { el.innerHTML = el.classList.contains('audiopop') ? audioPanel().replace(/^<div[^>]*>|<\/div>$/g, '') : audioControls(); });
+    const b = $('#soundbtn'); if (b) b.innerHTML = soundIcon();
+  }
+  function enterKey() {
+    if (UI.screen === 'run' && UI.run) return 'run:' + UI.run.started + ':' + UI.run.index + ':' + (UI.run.cur && UI.run.cur.phase === 'gfb' ? 'g' : '');
+    if (UI.screen === 'debrief') return 'debrief:' + (UI.debrief ? UI.debrief.summary.end : '');
+    return UI.screen + ':' + selCourse();
   }
   function render() {
     const app = $('#app');
@@ -91,8 +122,10 @@
       case 'help': html = renderHelp(); break;
       default: html = renderHome();
     }
+    const key = enterKey(), entering = key !== UI.lastKey;
+    UI.lastKey = key;
     app.innerHTML = shell(html);
-    afterRender();
+    afterRender(entering);
   }
   M.render = render;
   function go(screen) { UI.screen = screen; render(); scrollTo({ top: 0 }); }
@@ -178,6 +211,7 @@
       const gnt = p.gauntlets[Math.floor(Math.random() * p.gauntlets.length)];
       const kcs = gnt.kcs.slice().sort(() => Math.random() - 0.5).slice(0, 3).filter((id) => M.getKC(id));
       run.gauntlet = { name: gnt.name, n: kcs.length, pos: 0, res: [] };
+      run.gauntletIntro = true;
       kcs.slice(1).forEach((kc) => run.queue.push({ kc, gauntlet: true }));
       spec = { kc: kcs[0], gauntlet: true };
     } else spec = M.pickNext(run.course, { recent: run.recent, cats: run.cats, facedNemeses: run.facedNemeses, index: run.index });
@@ -197,14 +231,16 @@
     const kc = M.getKC(it.kc);
     const elapsed = Date.now() - run.started;
     const pct = Math.min(100, (run.index / run.target) * 100);
+    const same = UI.hud && UI.hud.started === run.started;
+    const shownPct = same ? UI.hud.pct : pct, shownIns = same ? UI.hud.ins : run.insight;
     const catName = { C: 'Conceptual', S: 'Short numerical', L: 'Long numerical' }[it.cat] || it.cat;
     const nem = cur.spec.nemesis && M.state().nemeses[cur.spec.nemesis];
     const nemMisc = nem && M.getMisc(nem.course, nem.id);
     let html = '<div class="hud"><span class="chip c hide-sm">' + p.code + '</span><span class="chip">' + (run.mode === 'boss' ? 'Mock exam' : run.mode === 'drill' ? 'Drill' : 'Run') + ' ' + Math.min(run.index + 1, run.target) + '/' + run.target + '</span>' +
-      '<div class="prog"><i style="width:' + pct + '%"></i></div><span class="timer" id="timer">' + (run.limitMs ? fmtClock(run.limitMs - elapsed) : fmtClock(elapsed)) + '</span>' +
-      '<div class="insight"><small>Insight</small><span id="ins">' + Math.round(run.insight) + '</span></div>' + (p.sheet ? '<button class="btn small" data-act="sheet" title="Formula sheet (F)">Sheet</button>' : '') + '<button class="btn small ghost" data-act="endrun">End</button></div>';
+      '<div class="prog"><i id="progbar" style="width:' + shownPct + '%" data-to="' + pct + '"></i></div><span class="timer' + (run.limitMs && run.limitMs - elapsed < 5 * 60000 ? ' warn' : '') + '" id="timer">' + (run.limitMs ? fmtClock(run.limitMs - elapsed) : fmtClock(elapsed)) + '</span>' +
+      '<div class="insight"><small>Insight</small><span id="ins" data-to="' + Math.round(run.insight) + '">' + Math.round(shownIns) + '</span></div>' + (p.sheet ? '<button class="btn small" data-act="sheet" title="Formula sheet (F)">Sheet</button>' : '') + '<button class="btn small ghost" data-act="endrun">End</button></div>';
     if (run.gauntlet && (cur.spec.gauntlet || cur.phase === 'gfb')) {
-      html += '<div class="gauntlet-banner"><b>Gauntlet · ' + esc(run.gauntlet.name) + '</b><span class="muted" style="font-size:13px">Three look-alikes. No feedback until all three are in.</span><span class="spacer"></span><span class="pips">' + Array.from({ length: run.gauntlet.n }, (_, i) => '<i class="' + (i < run.gauntlet.res.length ? 'f' : '') + '"></i>').join('') + '</span></div>';
+      html += '<div class="gauntlet-banner"><b>Gauntlet · ' + esc(run.gauntlet.name) + '</b><span class="muted" style="font-size:13px">Three look-alikes. No feedback until all three are in.</span><span class="spacer"></span><span class="pips">' + Array.from({ length: run.gauntlet.n }, (_, i) => '<i class="' + (i < run.gauntlet.res.length ? 'f' : '') + (i === run.gauntlet.res.length - 1 ? ' new' : '') + '"></i>').join('') + '</span></div>';
     }
     if (cur.phase === 'gfb') return html + renderGauntletFeedback();
     html += '<article class="card enc split ' + (nem ? 'ambush' : '') + '" id="enc"><div class="enc-q">';
@@ -217,7 +253,7 @@
     // triage
     if (it.triage && cur.phase === 'triage') {
       html += '<div class="triage"><div class="q">Triage — ' + esc(it.triage.q) + '</div><p class="muted" style="font-size:13px;margin:6px 0 10px">Commit on paper before you reveal. Free recall beats a menu.</p>' +
-        (cur.triage === 'shown' ? '<div class="a">' + esc(it.triage.a) + '</div><div class="row" style="margin-top:10px"><button class="btn small" data-act="triage-mark" data-v="1">I had it</button><button class="btn small ghost" data-act="triage-mark" data-v="0">I missed it</button></div>'
+        (cur.triage === 'shown' ? '<div class="a fresh">' + esc(it.triage.a) + '</div><div class="row" style="margin-top:10px"><button class="btn small" data-act="triage-mark" data-v="1">I had it</button><button class="btn small ghost" data-act="triage-mark" data-v="0">I missed it</button></div>'
           : '<button class="btn small course" data-act="triage-reveal">Reveal</button>') + '</div>';
     } else if (it.triage && cur.triage && cur.triage !== 'shown') {
       html += '<div class="triage"><div class="q">' + (cur.triage === 'hit' ? 'Triage ✓' : cur.triage === 'miss' ? 'Triage ✗' : 'Hint') + '</div><div class="a">' + esc(it.triage.a) + '</div></div>';
@@ -384,15 +420,16 @@
       if (s.kind === 'num' && s.units && !inp.unit) return true;
       return !(inp.value || '').trim();
     });
-    if (missing >= 0) { const s = cur.item.steps[missing]; toast(s.kind === 'text' ? 'Write a real answer first (a sentence or two).' : s.kind === 'tf' ? 'Pick True/False and give a reason.' : s.units && !cur.inputs[missing].unit && (cur.inputs[missing].value || '').trim() ? 'Choose units for "' + (s.label || 'answer') + '".' : 'Answer "' + (s.label || 'the question') + '" first.'); const el = $('#in' + missing); if (el) el.focus(); return; }
+    if (missing >= 0) { M.sfx('nope'); const s = cur.item.steps[missing]; toast(s.kind === 'text' ? 'Write a real answer first (a sentence or two).' : s.kind === 'tf' ? 'Pick True/False and give a reason.' : s.units && !cur.inputs[missing].unit && (cur.inputs[missing].value || '').trim() ? 'Choose units for "' + (s.label || 'answer') + '".' : 'Answer "' + (s.label || 'the question') + '" first.'); const el = $('#in' + missing); if (el) el.focus(); return; }
     // syntax check for math inputs
     for (let i = 0; i < cur.item.steps.length; i++) {
       const s = cur.item.steps[i];
       if (['expr', 'vec', 'mat', 'set', 'pts', 'num', 'eqn', 'basis', 'solves'].includes(s.kind)) {
         const r = M.gradeStep(s, cur.inputs[i]);
-        if (r.parseError) { toast('Can’t read "' + (s.label || 'answer') + '": ' + r.note); const el = $('#in' + i); if (el) el.focus(); return; }
+        if (r.parseError) { M.sfx('nope'); toast('Can’t read "' + (s.label || 'answer') + '": ' + r.note); const el = $('#in' + i); if (el) el.focus(); return; }
       }
     }
+    M.sfx('submit');
     if (cur.item.steps.some((s) => s.kind === 'text' || s.kind === 'tf')) {
       cur.item.steps.forEach((s, i) => { if (s.kind === 'text' && !cur.inputs[i].ticks) cur.inputs[i].ticks = s.ideas.map((idea) => false); });
       cur.phase = 'self'; saveRun(); render(); return;
@@ -463,11 +500,13 @@
     // gauntlet: hide feedback until batch complete
     if (cur.spec.gauntlet && run.gauntlet) {
       run.gauntlet.res.push({ kc: it.kc, ok, delta, trap: trap && trap.id, prompt: it.prompt, solution: it.solution });
+      M.sfx('pip', run.gauntlet.res.length - 1);
       if (overlay) run.pendingOverlays = (run.pendingOverlays || []).concat([overlay]);
       advanceIndex();
       if (run.gauntlet.res.length >= run.gauntlet.n) {
         if (run.gauntlet.res.every((x) => x.ok)) run.insight += 60;
         cur.phase = 'gfb';
+        run.gauntletReveal = true;
       } else { nextEncounter(); }
       saveRun(); render(); return;
     }
@@ -475,9 +514,24 @@
     cur.phase = 'fb';
     saveRun();
     render();
-    M.sfx(revealed ? 'reveal' : ok ? 'win' : 'lose');
-    if (!revealed) floatText((outcome.delta >= 0 ? '+' : '') + Math.round(outcome.delta + refund), outcome.delta >= 0 ? 'delta pos' : 'delta neg');
-    if (!ok && cur.chips === 3 && S().settings.motion) { const e = $('#enc'); if (e) { e.classList.add('shake'); } }
+    const big = cur.chips === 3;
+    M.sfx(revealed ? 'reveal' : ok ? (big ? 'win3' : 'win') : big || trap ? 'lose3' : 'lose', cur.chips);
+    const fbEl = $('.fb'); let settle = 0;
+    if (fbEl) {
+      const r = fbEl.getBoundingClientRect();
+      if (r.top > innerHeight * 0.55) { scrollBy({ top: r.top - Math.max(150, innerHeight * 0.22), behavior: M.motionOn() ? 'smooth' : 'auto' }); settle = 420; }
+    }
+    if (!revealed) setTimeout(() => flyDelta((outcome.delta + refund >= 0 ? '+' : '') + Math.round(outcome.delta + refund), outcome.delta + refund >= 0 ? 'delta pos' : 'delta neg'), settle + 150);
+    const vh = $('.fb .verdict h2');
+    if (vh && !revealed) {
+      const r = vh.getBoundingClientRect();
+      if (ok) {
+        M.burst(r.left + Math.min(r.width, 160) / 2, r.top + r.height / 2, { n: 6 + 5 * (cur.chips || 1), spread: 50 + 22 * (cur.chips || 1), colors: ['var(--ok)', 'var(--amber)', '#ffffff', 'var(--course)'], ring: big });
+        if (big) M.flash('win');
+      } else if (big || trap) M.flash('loss');
+    }
+    if (!ok && !revealed && (big || trap) && M.motionOn()) { const e = $('#enc'); if (e) { e.classList.add('shake'); } }
+    if (outcome.events.some((x) => /is wounded/.test(x)) && !overlay) setTimeout(() => M.sfx('wound'), 450);
     if (overlay) setTimeout(() => showOverlay(overlay), 350);
     const nb = $('#nextbtn'); if (nb) nb.focus({ preventScroll: true });
   }
@@ -487,10 +541,12 @@
     const m = M.getMisc(o.n.course, o.n.id) || { name: o.n.id, tell: '' };
     const el = document.createElement('div');
     el.className = 'spawn' + (o.kind === 'defeat' ? ' defeat' : '');
-    el.innerHTML = '<div class="box"><div class="sig">' + M.sigil(o.n.key, 170, { dead: false }) + '</div><div class="k">' + (o.kind === 'defeat' ? 'Nemesis defeated' : o.n.reborn ? 'A nemesis returns' : 'A nemesis is born') + '</div><h2>' + esc(m.name) + '</h2><p>' + (o.kind === 'defeat' ? 'Two spaced, varied wins. This error no longer fools you.' : esc(m.tell) + ' It will return in 3 hours, in a new disguise.') + '</p><button class="btn ' + (o.kind === 'defeat' ? 'course' : 'primary') + '" data-act="closeov" style="margin-top:12px">' + (o.kind === 'defeat' ? 'Onward' : 'I’ll be ready') + '</button></div>';
+    el.innerHTML = '<div class="box"><div class="sig"><span class="rings" aria-hidden="true"><i></i><i></i><i></i></span>' + M.sigil(o.n.key, 170, { dead: false }) + '</div><div class="k">' + (o.kind === 'defeat' ? 'Nemesis defeated' : o.n.reborn ? 'A nemesis returns' : 'A nemesis is born') + '</div><h2>' + esc(m.name) + '</h2><p>' + (o.kind === 'defeat' ? 'Two spaced, varied wins. This error no longer fools you.' : esc(m.tell) + ' It will return in 3 hours, in a new disguise.') + '</p><button class="btn ' + (o.kind === 'defeat' ? 'course' : 'primary') + '" data-act="closeov" style="margin-top:12px">' + (o.kind === 'defeat' ? 'Onward' : 'I’ll be ready') + '</button></div>';
     document.body.appendChild(el);
     M.sfx(o.kind === 'defeat' ? 'defeat' : 'spawn');
     el.querySelector('button').focus();
+    if (o.kind === 'defeat') setTimeout(() => { const sg = el.querySelector('.sig'); if (!sg || !el.isConnected) return; const r = sg.getBoundingClientRect(); M.burst(r.left + r.width / 2, r.top + r.height / 2, { n: 30, spread: 150, colors: ['var(--ok)', '#d8fff0', 'var(--amber)'], ring: true }); }, 420);
+    else if (M.motionOn()) setTimeout(() => { if (el.isConnected) { el.classList.add('quake'); } }, 1000);
     el.addEventListener('click', (e) => { if (e.target.closest('[data-act="closeov"]') || e.target === el) { el.remove(); const nb = $('#nextbtn'); if (nb) nb.focus({ preventScroll: true }); } });
   }
 
@@ -511,6 +567,7 @@
     UI.debrief = { run, summary };
     UI.run = null; saveRun();
     UI.screen = 'debrief'; render(); scrollTo({ top: 0 });
+    setTimeout(() => M.sfx('debrief'), 120);
   }
 
   // ---------- DEBRIEF ----------
@@ -548,11 +605,11 @@
     let advice = mins >= 22 ? 'Good stopping point. Take a real break — spacing works only if there is space.' : 'Short run. Another one now is fine; mixing in a different course is better.';
     if (overconf) advice = 'Your “Certain” bets hit ' + Math.round(cal[2].acc * 100) + '%. Certain should mean ≥ 91%. Slow down on the step you skip.';
     else if (underconf) advice = 'Your hunches hit ' + Math.round(cal[0].acc * 100) + '% — you know more than you bet. Trust yourself with 2 chips.';
-    let h = '<div class="kicker">' + (run.mode === 'boss' ? 'Mock exam results' : 'Debrief') + ' · ' + p.code + '</div><h1 style="margin:6px 0 16px">' + (run.mode === 'boss' ? Math.round((summary.pts / Math.max(1, summary.max)) * 100) + '<span class="serif" style="font-size:.4em"> % of exam points</span>' : summary.insight + '<span class="serif" style="font-size:.4em"> insight</span>') + '</h1>';
+    let h = '<div class="kicker">' + (run.mode === 'boss' ? 'Mock exam results' : 'Debrief') + ' · ' + p.code + '</div><h1 style="margin:6px 0 16px">' + (run.mode === 'boss' ? '<span data-count="' + Math.round((summary.pts / Math.max(1, summary.max)) * 100) + '">' + Math.round((summary.pts / Math.max(1, summary.max)) * 100) + '</span><span class="serif" style="font-size:.4em"> % of exam points</span>' : '<span data-count="' + summary.insight + '">' + summary.insight + '</span><span class="serif" style="font-size:.4em"> insight</span>') + '</h1>';
     h += '<div class="kpis"><div class="card kpi"><div class="l">Correct</div><div class="v">' + summary.ok + '/' + summary.n + '</div><div class="s">' + mins + ' min</div></div>' +
-      '<div class="card kpi"><div class="l">Exam points</div><div class="v">' + summary.pts.toFixed(1) + '</div><div class="s">of ' + summary.max + ' possible</div></div>' +
+      '<div class="card kpi"><div class="l">Exam points</div><div class="v" data-count="' + summary.pts.toFixed(1) + '" data-dec="1">' + summary.pts.toFixed(1) + '</div><div class="s">of ' + summary.max + ' possible</div></div>' +
       '<div class="card kpi"><div class="l">Brier (run)</div><div class="v">' + (summary.brier == null ? '–' : summary.brier.toFixed(2)) + '</div><div class="s">course avg ' + (allB == null ? '–' : allB.toFixed(2)) + ' · lower is better</div></div>' +
-      '<div class="card kpi"><div class="l">Readiness</div><div class="v">' + Math.round(rd.mean * 100) + '%</div><div class="s">range ' + Math.round(rd.lo * 100) + '–' + Math.round(rd.hi * 100) + '% · unvalidated</div></div></div>';
+      '<div class="card kpi"><div class="l">Readiness</div><div class="v"><span data-count="' + Math.round(rd.mean * 100) + '">' + Math.round(rd.mean * 100) + '</span>%</div><div class="s">range ' + Math.round(rd.lo * 100) + '–' + Math.round(rd.hi * 100) + '% · unvalidated</div></div></div>';
     h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:14px">';
     h += '<div class="card pad"><h3>Calibration</h3><p class="muted" style="font-size:13px;margin:4px 0">Bars: how often you were right. Lines: what each bet claims.</p>' + calibSvg(cal) + '<p class="dim" style="font-size:14px">' + esc(advice) + '</p></div>';
     h += '<div class="card pad"><h3>Mastery moved</h3><div class="list" style="margin-top:8px">' + changes.slice(0, 8).map((c) => { const dlt = c.b - c.a; return '<div class="li"><span class="grow">' + esc(M.getKC(c.id).name) + '</span><span class="chip">' + c.st + '</span><span class="' + (dlt >= 0 ? 'tag-up' : 'tag-down') + '">' + (dlt >= 0 ? '+' : '') + Math.round(dlt * 100) + '</span></div>'; }).join('') + '</div></div>';
@@ -621,8 +678,8 @@
     h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:14px"><div class="card pad"><h3>Calibration, all courses</h3>' + calibSvg(cal) + '</div>';
     h += '<div class="card pad"><h3>Readiness by course</h3><div class="list" style="margin-top:8px">' + M.packOrder.map((id) => { const r = M.courseReadiness(id, now); return '<div class="li" style="--h:' + pack(id).hue + '">' + ring(r.mean, pack(id).hue) + '<span class="grow"><b>' + pack(id).code + '</b><br><span class="muted" style="font-size:12.5px">' + Math.round(r.lo * 100) + '–' + Math.round(r.hi * 100) + '% · coverage ' + Math.round(r.coverage * 100) + '%</span></span><span class="mono muted">' + countdown(id, now).txt + '</span></div>'; }).join('') + '</div><p class="muted" style="font-size:12.5px">Unvalidated until real exam scores come back. After each exam, compare.</p></div></div>';
     h += '<div class="section-h"><h3>Settings & data</h3></div><div class="card pad"><div class="row">' +
-      '<label class="row" style="gap:6px"><input type="checkbox" data-act="set" data-k="sound" ' + (st.settings.sound ? 'checked' : '') + '> Sound</label>' +
-      '<label class="row" style="gap:6px"><input type="checkbox" data-act="set" data-k="motion" ' + (st.settings.motion ? 'checked' : '') + '> Motion & shake</label></div>' +
+      '<div class="audioset">' + audioControls() + '</div>' +
+      '<label class="sw"><input type="checkbox" data-act="set" data-k="motion" ' + (st.settings.motion ? 'checked' : '') + '><span>Motion & shake</span></label></div>' +
       '<p class="muted" style="font-size:13px">Progress lives in this browser only. Export to move it between laptop and phone.</p><div class="row">' +
       '<button class="btn small" data-act="export">Export save</button><label class="btn small">Import file<input type="file" accept=".json,application/json" data-act="import" hidden></label><button class="btn small" data-act="paste-save">Paste save</button>' +
       '<button class="btn small" data-act="copy-unknown">Copy error log (' + st.unknownErrors.length + ' unknown, ' + st.disputes.length + ' disputes)</button><span class="spacer"></span><button class="btn small danger" data-act="reset">Reset all</button></div></div>';
@@ -636,33 +693,44 @@
       '<div class="card pad"><h3>Mastery tiles</h3><p class="dim" style="font-size:14px">Fog → seen → fragile → solid → <b style="color:var(--ok)">proven</b>. Same-session wins count half. A win after ≥ 3 h counts fully and lengthens memory. A win on a new surface counts 1.2×. Hints count 0.3; revealing the solution counts 0. Proven requires a delayed win, a novel-surface win, and your latest attempt correct.</p></div>' +
       '<div class="card pad"><h3>Exam conditions</h3><p class="dim" style="font-size:14px">Work on paper; enter only values and choices. AE 309: the formula-sheet drawer matches what the exam provides. Math: no calculator — enter exact forms like 3/4, sqrt(2)/2, pi/3. Concept answers are self-marked against key ideas; the game flags ideas you tick without the words to back them.</p></div>' +
       '<div class="card pad"><h3>Gauntlets & mock exams</h3><p class="dim" style="font-size:14px">Gauntlets are three look-alike problems with feedback held until all three are in, so guessing doesn’t pay. Mock exams follow the course blueprint and show nothing until the end.</p></div>' +
-      '<div class="card pad"><h3>Keyboard</h3><p class="dim" style="font-size:14px"><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> bet · <span class="kbd">Enter</span> submit / next · <span class="kbd">A</span>–<span class="kbd">D</span> choose · <span class="kbd">F</span> formula sheet</p></div></div>';
+      '<div class="card pad"><h3>Keyboard</h3><p class="dim" style="font-size:14px"><span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> bet · <span class="kbd">Enter</span> submit / next · <span class="kbd">A</span>–<span class="kbd">D</span> choose · <span class="kbd">F</span> formula sheet · <span class="kbd">M</span> mute music</p></div>' +
+      '<div class="card pad"><h3>Sound</h3><p class="dim" style="font-size:14px">The score is generated live in each course\'s own key. While you solve it holds a steady pad with no melody, because changing background sound competes with working memory. Melody returns between problems. Effects are tuned to the chord that is playing. Mock exams stay near-silent, like the exam room.</p></div></div>';
   }
 
   // ---------- events ----------
+  // acts that make their own sound (or none)
+  const QUIET = new Set(['bet', 'choose', 'submit', 'score', 'giveup', 'start', 'resume', 'course', 'sheet', 'triage-reveal', 'set', 'vol', 'tick', 'reasonok', 'course-sel', 'import', 'triage-mark', 'drill']);
   function onClick(e) {
+    if (UI.audioOpen && !e.target.closest('.audiowrap')) { UI.audioOpen = false; const pop = $('#audiopop'); if (pop) pop.hidden = true; const sb = $('#soundbtn'); if (sb) sb.setAttribute('aria-expanded', 'false'); }
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
     const run = UI.run;
+    if (!QUIET.has(act)) M.sfx('ui');
     switch (act) {
+      case 'audio-menu': {
+        UI.audioOpen = !UI.audioOpen;
+        const pop = $('#audiopop'); if (pop) pop.hidden = !UI.audioOpen;
+        el.setAttribute('aria-expanded', UI.audioOpen);
+        break;
+      }
       case 'go': if (el.dataset.to === 'home' && UI.screen === 'run') { go('home'); return; } go(el.dataset.to); break;
-      case 'sound': S().settings.sound = !S().settings.sound; M.save(); render(); break;
-      case 'course': S().settings.course = el.dataset.id; M.save(); render(); break;
-      case 'start': startRun(UI.debrief && UI.screen === 'debrief' ? UI.debrief.run.course : selCourse(), el.dataset.mode); break;
-      case 'resume': UI.run = loadSavedRun(); if (UI.run) { S().settings.course = UI.run.course; UI.screen = 'run'; } render(); break;
-      case 'drill': startRun(selCourse(), 'drill', { kc: el.dataset.kc, n: 5 }); break;
+      case 'course': S().settings.course = el.dataset.id; M.save(); render(); M.sfx('select', M.packOrder.indexOf(el.dataset.id)); break;
+      case 'start': M.sfx('start'); startRun(UI.debrief && UI.screen === 'debrief' ? UI.debrief.run.course : selCourse(), el.dataset.mode); break;
+      case 'resume': M.sfx('start'); UI.run = loadSavedRun(); if (UI.run) { S().settings.course = UI.run.course; UI.screen = 'run'; } render(); break;
+      case 'drill': M.sfx('start'); startRun(selCourse(), 'drill', { kc: el.dataset.kc, n: 5 }); break;
       case 'endrun': if (run && run.hist.length) finishRun(); else { UI.run = null; saveRun(); go('home'); } break;
       case 'triage-reveal': run.cur.triage = 'shown'; M.sfx('reveal'); saveRun(); render(); break;
-      case 'triage-mark': run.cur.triage = el.dataset.v === '1' ? 'hit' : 'miss'; run.cur.phase = 'bet'; saveRun(); render(); focusFirst(); break;
+      case 'triage-mark': M.sfx(el.dataset.v === '1' ? 'pip' : 'ui', 2); run.cur.triage = el.dataset.v === '1' ? 'hit' : 'miss'; run.cur.phase = 'bet'; saveRun(); render(); focusFirst(); break;
       case 'bet': {
         if (run.cur.phase !== 'bet' && run.cur.phase !== 'answer') return;
         if (run.cur.phase === 'answer') collectInputs();
-        run.cur.chips = +el.dataset.c; run.cur.betAnim = true; const first = run.cur.phase === 'bet'; run.cur.phase = 'answer'; M.sfx('chip'); saveRun(); render();
+        run.cur.chips = +el.dataset.c; run.cur.betAnim = true; const first = run.cur.phase === 'bet'; run.cur.phase = 'answer'; M.sfx('chip', run.cur.chips); saveRun(); render();
+        { const b = $('.betbtn[data-c="' + run.cur.chips + '"] .stack'); if (b) { const r = b.getBoundingClientRect(); M.burst(r.left + r.width / 2, r.top + r.height / 2, { n: 3 + 2 * run.cur.chips, spread: 26 + 6 * run.cur.chips, colors: ['var(--amber)', '#ffe0a8'] }); } }
         if (first) setTimeout(() => { const i = $('#in0') || $('.opt'); if (i) i.focus({ preventScroll: innerWidth < 720 }); }, 20);
         break;
       }
-      case 'choose': { collectInputs(); const i = +el.dataset.step; const k = el.dataset.k; run.cur.inputs[i].choice = k === 'true' ? true : k === 'false' ? false : +k; saveRun(); render(); break; }
+      case 'choose': { collectInputs(); const i = +el.dataset.step; const k = el.dataset.k; run.cur.inputs[i].choice = k === 'true' ? true : k === 'false' ? false : +k; M.sfx('select', k === 'true' ? 4 : k === 'false' ? 1 : +k); saveRun(); render(); break; }
       case 'submit': submit(); break;
       case 'hint': collectInputs(); run.cur.assisted = true; run.cur.triage = 'shown-hint'; saveRun(); render(); toast('Hint shown — a correct answer now counts as assisted.'); break;
       case 'giveup': collectInputs(); resolve(true); break;
@@ -682,7 +750,7 @@
         run.gauntlet = null;
         if (run.index >= run.target) { finishRun(); return; }
         nextEncounter(); saveRun(); render(); scrollTo({ top: 0 });
-        ovs.forEach((o, i) => setTimeout(() => showOverlay(o), 300 + i * 200));
+        ovs.forEach((o, i) => setTimeout(() => showOverlay(o), 300 + i * 1400));
         break;
       }
       case 'dispute': {
@@ -692,7 +760,7 @@
         });
         break;
       }
-      case 'sheet': { const d = $('#drawer'); if (d) d.classList.toggle('open'); break; }
+      case 'sheet': { const d = $('#drawer'); if (d) { d.classList.toggle('open'); M.sfx('drawer'); } break; }
       case 'export': {
         try {
           const blob = new Blob([M.exportJSON()], { type: 'application/json' });
@@ -719,7 +787,12 @@
   function onChange(e) {
     const el = e.target;
     if (el.dataset.act === 'course-sel') { S().settings.course = el.value; M.save(); render(); return; }
-    if (el.dataset.act === 'set') { S().settings[el.dataset.k] = el.checked; M.save(); applySettings(); return; }
+    if (el.dataset.act === 'set') {
+      S().settings[el.dataset.k] = el.checked; M.save(); applySettings();
+      if (el.dataset.k === 'sound' || el.dataset.k === 'music') { if (M.audio) M.audio.apply(); syncAudioUI(); M.sfx('ui'); }
+      return;
+    }
+    if (el.dataset.act === 'vol') { M.save(); if (el.dataset.k === 'sfxVol') M.sfx('win', 1); return; }
     if (el.dataset.act === 'import' && el.files && el.files[0]) {
       const r = new FileReader();
       r.onload = () => { try { M.importJSON(r.result); toast('Save imported.'); render(); } catch (err) { toast('Import failed: ' + err.message); } };
@@ -729,6 +802,7 @@
   }
   function onInput(e) {
     const el = e.target;
+    if (el.dataset.act === 'vol') { S().settings[el.dataset.k] = (+el.value) / 100; el.style.setProperty('--v', el.value + '%'); if (M.audio) M.audio.apply(); return; }
     if (!UI.run || el.dataset.step == null || !el.dataset.f) return;
     const i = +el.dataset.step; const cur = UI.run.cur;
     cur.inputs[i][el.dataset.f] = el.value;
@@ -756,12 +830,20 @@
   }
   function onKey(e) {
     if (document.querySelector('.modal')) return;
+    const typingAny = /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName) && document.activeElement.type !== 'checkbox' && document.activeElement.type !== 'range';
+    if (e.key === 'Escape' && UI.audioOpen) { UI.audioOpen = false; const pop = $('#audiopop'); if (pop) pop.hidden = true; return; }
+    if (!typingAny && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) {
+      const st = S().settings;
+      if (!st.sound) { st.sound = true; st.music = true; } else st.music = !st.music;
+      M.save(); if (M.audio) M.audio.apply(); syncAudioUI();
+      toast(st.music ? 'Music on' : 'Music muted', 1200); return;
+    }
     if (UI.screen !== 'run' || !UI.run) return;
     const cur = UI.run.cur;
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName);
     if (document.querySelector('.spawn')) { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); document.querySelector('.spawn [data-act="closeov"]').click(); } return; }
     if (!typing && (cur.phase === 'bet' || cur.phase === 'answer') && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); const b = $('.betbtn[data-c="' + e.key + '"]'); if (b) b.click(); return; }
-    if (!typing && (e.key === 'f' || e.key === 'F') && $('#drawer')) { $('#drawer').classList.toggle('open'); return; }
+    if (!typing && (e.key === 'f' || e.key === 'F') && $('#drawer')) { $('#drawer').classList.toggle('open'); M.sfx('drawer'); return; }
     if (!typing && cur.phase === 'answer' && /^[a-hA-H]$/.test(e.key)) {
       const ci = cur.item.steps.findIndex((s) => s.kind === 'choice' && cur.inputs[cur.item.steps.indexOf(s)].choice == null);
       const idx = ci >= 0 ? ci : cur.item.steps.findIndex((s) => s.kind === 'choice');
@@ -779,17 +861,81 @@
     }
   }
   function applySettings() { document.body.classList.toggle('nomotion', !S().settings.motion); }
-  function afterRender() {
+  function countTo(el, from, to, ms, dec) {
+    if (!M.motionOn() || from === to) { el.textContent = dec ? to.toFixed(dec) : Math.round(to); return; }
+    const t0 = performance.now();
+    const stepF = (now) => {
+      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3), v = from + (to - from) * e;
+      el.textContent = dec ? v.toFixed(dec) : Math.round(v);
+      if (k < 1 && el.isConnected) requestAnimationFrame(stepF);
+    };
+    requestAnimationFrame(stepF);
+  }
+  function updateMood() {
+    if (!M.audio) return;
+    let scene = 'home', course = selCourse(), ambush = false;
+    if (UI.screen === 'run' && UI.run) {
+      const run = UI.run, ph = run.cur.phase;
+      course = run.course;
+      if (ph === 'fb' || ph === 'gfb') scene = 'feedback';
+      else { scene = run.mode === 'boss' ? 'boss' : 'solve'; ambush = !!run.cur.spec.nemesis; }
+    } else if (UI.screen === 'debrief' && UI.debrief) { scene = 'debrief'; course = UI.debrief.run.course; }
+    M.audio.setMood({ scene, course, ambush });
+  }
+  function afterRender(entering) {
     applySettings();
     if (UI.run && UI.run.cur) UI.run.cur.betAnim = false;
     $$('[data-step][data-f="value"]').forEach((el) => { if (el.value) el.dispatchEvent(new Event('input', { bubbles: true })); });
+    const main = $('#main');
+    if (entering && main) {
+      main.classList.add('enter');
+      Array.from(main.children).forEach((c, i) => c.style.setProperty('--i', Math.min(i, 10)));
+      $$('.tile', main).forEach((t, i) => t.style.setProperty('--t', Math.min(i, 40)));
+      $$('[data-count]', main).forEach((el) => countTo(el, 0, +el.dataset.count, 900, +(el.dataset.dec || 0)));
+    }
+    if (UI.screen === 'run' && UI.run) {
+      const run = UI.run, ph = run.cur.phase;
+      const justFb = !entering && UI.lastPhase !== ph && ph === 'fb';
+      if (!entering && UI.lastPhase && UI.lastPhase !== ph) {
+        if (ph === 'answer') { const s = $('.steps'); if (s) s.classList.add('appear'); }
+        if (ph === 'bet') { const b = $('.bet'); if (b) b.classList.add('appear'); }
+      }
+      UI.lastPhase = ph;
+      const pb = $('#progbar'); if (pb) requestAnimationFrame(() => requestAnimationFrame(() => { pb.style.width = pb.dataset.to + '%'; }));
+      const ins = $('#ins');
+      if (ins) {
+        const from = +ins.textContent, to = +ins.dataset.to;
+        if (from !== to) {
+          const go = () => { if (!ins.isConnected) return; countTo(ins, from, to, 650); const box = ins.parentNode; box.classList.remove('up', 'down'); void box.offsetWidth; box.classList.add(to > from ? 'up' : 'down'); };
+          if (justFb && M.motionOn()) setTimeout(go, 1150); else go();
+        }
+      }
+      UI.hud = { started: run.started, ins: run.insight, pct: Math.min(100, (run.index / run.target) * 100) };
+      if (run.gauntletIntro && entering) { run.gauntletIntro = false; setTimeout(() => M.sfx('gauntlet'), 60); }
+      if (run.gauntletReveal) {
+        run.gauntletReveal = false;
+        const all = run.gauntlet && run.gauntlet.res.every((x) => x.ok);
+        setTimeout(() => {
+          M.sfx(all ? 'win3' : run.gauntlet && run.gauntlet.res.some((x) => x.ok) ? 'win' : 'lose', 2);
+          const h = $('.enc h2');
+          if (all && h) { const r = h.getBoundingClientRect(); M.burst(r.left + 90, r.top + r.height / 2, { n: 22, spread: 110, colors: ['var(--amber)', 'var(--ok)', '#fff'], ring: true }); M.flash('win'); }
+        }, 80);
+      }
+    } else UI.lastPhase = null;
+    updateMood();
   }
   let timerHandle = null;
   function tickTimer() {
     const t = $('#timer'); if (!t || !UI.run) return;
     const el = Date.now() - UI.run.started;
     t.textContent = UI.run.limitMs ? fmtClock(UI.run.limitMs - el) : fmtClock(el);
-    if (UI.run.limitMs && el > UI.run.limitMs) t.style.color = 'var(--bad)';
+    if (UI.run.limitMs) {
+      const left = UI.run.limitMs - el;
+      if (left < 5 * 60000) t.classList.add('warn');
+      if (left <= 0) t.style.color = 'var(--bad)';
+      const marks = UI.run.chimes || (UI.run.chimes = {});
+      [[5 * 60000, '5'], [60000, '1'], [0, '0']].forEach(([ms, k]) => { if (left <= ms && left > ms - 5000 && !marks[k]) { marks[k] = 1; M.sfx('chime'); if (k !== '0') toast(k + ' minute' + (k === '1' ? '' : 's') + ' left', 1800); } });
+    }
   }
 
   M.boot = function () {
