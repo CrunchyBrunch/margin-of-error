@@ -8,7 +8,7 @@ A finals roguelite. You solve real exam-format problems on paper, **bet your con
 |---|---|
 | Laptop, quickest | Double-click `index.html`. Everything works except offline caching. |
 | Laptop, full PWA | Run `python -m http.server 8765`, then open <http://localhost:8765>. In Chrome or Edge, click Install in the address bar. |
-| Phone | The game needs an HTTPS host. See "Phone / PWA" below. |
+| Live (any device) | <https://crunchybrunch.github.io/margin-of-error/>. On a phone: open it, then **Add to Home Screen** (iOS Share menu) or **Install app** (Android Chrome menu). |
 
 Progress is stored in each browser's local storage. Use **Stats → Export save** and **Paste save** to move it between devices.
 
@@ -46,13 +46,11 @@ The test does three things:
 - Fuzzes every skill: each generated item must grade its own key as correct, and each common-error answer must be detected as that error.
 - Checks the hand-written derivatives and chain-rule answers numerically.
 
-## Phone / PWA
+## Hosting
 
-Installing a service worker needs HTTPS. Options:
+GitHub Pages serves the `main` branch of this repository. The repository is public for now. On a free account, making it private turns Pages off.
 
-1. **GitHub Pages** (free). On a free account the repository must be public. That would publish the problems and your exam schedule.
-2. **Netlify Drop / Cloudflare Pages.** Drag the folder in. This needs your account.
-3. **Same Wi-Fi.** Run `python -m http.server 8765 --bind 0.0.0.0` and open `http://<laptop-ip>:8765` on the phone, then use Add to Home Screen. There is no offline cache over plain HTTP.
+Pushing to `main` updates the site. The service worker is network-first, so changes reach installed copies the next time you are online.
 
 ## Known limits
 
