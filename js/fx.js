@@ -1,4 +1,4 @@
-/* Margin of Error — effects: procedural sigils, WebAudio sfx, oscilloscope backdrop. */
+/* Margin of Error — effects: procedural sigils, particle bursts, audio-reactive oscilloscope backdrop. (Sound lives in audio.js.) */
 (function (G) {
   'use strict';
   const M = G.MOE;
@@ -36,42 +36,37 @@
     return '<svg class="sigil" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" aria-hidden="true"><g class="' + (opts.dead ? '' : 'glow') + '">' + g + '</g></svg>';
   };
 
-  // ---------- Audio ----------
-  let ctx = null;
-  function ac() { if (!ctx) { const A = G.AudioContext || G.webkitAudioContext; if (A) ctx = new A(); } return ctx; }
-  function tone(freq, t0, dur, type, gain, glideTo) {
-    const a = ac(); if (!a) return;
-    const o = a.createOscillator(), g = a.createGain();
-    o.type = type || 'sine';
-    o.frequency.setValueAtTime(freq, a.currentTime + t0);
-    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, a.currentTime + t0 + dur);
-    g.gain.setValueAtTime(0.0001, a.currentTime + t0);
-    g.gain.exponentialRampToValueAtTime(gain || 0.12, a.currentTime + t0 + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + t0 + dur);
-    o.connect(g).connect(a.destination);
-    o.start(a.currentTime + t0); o.stop(a.currentTime + t0 + dur + 0.05);
-  }
-  M.sfx = function (name) {
-    const S = M.state(); if (!S || !S.settings.sound) return;
-    try {
-      const a = ac(); if (a && a.state === 'suspended') a.resume();
-      switch (name) {
-        case 'chip': tone(1400, 0, 0.05, 'triangle', 0.08); tone(2100, 0.03, 0.06, 'triangle', 0.05); break;
-        case 'win': tone(523, 0, 0.12, 'triangle', 0.1); tone(784, 0.08, 0.18, 'triangle', 0.1); tone(1047, 0.16, 0.3, 'sine', 0.08); break;
-        case 'lose': tone(196, 0, 0.35, 'sawtooth', 0.06, 98); tone(147, 0.05, 0.4, 'sine', 0.08); break;
-        case 'spawn': [0, 0.06, 0.12].forEach((t, i) => tone([110, 116.5, 164.8][i], t, 1.2, 'sawtooth', 0.045)); tone(55, 0, 1.4, 'sine', 0.12); break;
-        case 'defeat': [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * 0.07, 0.35, 'triangle', 0.08)); break;
-        case 'wound': tone(330, 0, 0.15, 'square', 0.05); tone(247, 0.1, 0.25, 'square', 0.04); break;
-        case 'tick': tone(880, 0, 0.03, 'square', 0.03); break;
-        case 'reveal': tone(660, 0, 0.12, 'sine', 0.06, 990); break;
-      }
-    } catch (e) { /* audio unavailable */ }
+  // ---------- Juice: particle bursts and screen flashes (DOM, short-lived, skipped when motion is off) ----------
+  function motionOn() { const S = M.state && M.state(); return !(S && S.settings && S.settings.motion === false) && !(G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  M.motionOn = motionOn;
+  M.burst = function (x, y, o) {
+    if (!motionOn()) return;
+    o = o || {};
+    const n = o.n || 14, layer = document.createElement('div');
+    layer.className = 'burst'; layer.style.left = (x + (G.scrollX || 0)) + 'px'; layer.style.top = (y + (G.scrollY || 0)) + 'px'; // page coords: sparks scroll with content
+    let h = '';
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5, d = (o.spread || 70) * (0.55 + Math.random() * 0.6);
+      const c = (o.colors || ['var(--amber)'])[i % (o.colors || ['x']).length];
+      h += '<i style="--dx:' + (Math.cos(a) * d).toFixed(1) + 'px;--dy:' + (Math.sin(a) * d).toFixed(1) + 'px;--s:' + (0.6 + Math.random() * 0.9).toFixed(2) + ';background:' + c + ';animation-delay:' + Math.round(Math.random() * 60) + 'ms"></i>';
+    }
+    if (o.ring) h += '<b style="border-color:' + (o.colors || ['var(--amber)'])[0] + '"></b>';
+    layer.innerHTML = h;
+    document.body.appendChild(layer);
+    setTimeout(() => layer.remove(), 1100);
+  };
+  M.flash = function (cls) {
+    if (!motionOn()) return;
+    const f = document.createElement('div'); f.className = 'flash ' + (cls || '');
+    document.body.appendChild(f); setTimeout(() => f.remove(), 700);
   };
 
   // ---------- Oscilloscope backdrop ----------
   M.startScope = function (canvas) {
     const g = canvas.getContext('2d');
-    let w, h, t = 0, last = 0, running = true;
+    let w, h, t = 0, last = 0, running = true, kick = 0, lvl = 0;
+    const KICK = { win: 0.6, win3: 1.4, lose: 0.4, lose3: 1.6, spawn: 2.2, defeat: 2, start: 0.8, debrief: 0.9, gauntlet: 1, wound: 0.8, chip: 0.25, reveal: 0.3 };
+    M.scopeKick = function (name) { kick = Math.min(3, kick + (KICK[name] || 0)); };
     function resize() { const dpr = Math.min(2, G.devicePixelRatio || 1); w = canvas.width = innerWidth * dpr; h = canvas.height = innerHeight * dpr; canvas.style.width = innerWidth + 'px'; canvas.style.height = innerHeight + 'px'; }
     resize(); addEventListener('resize', resize);
     document.addEventListener('visibilitychange', () => { running = !document.hidden; if (running) requestAnimationFrame(frame); });
@@ -79,17 +74,20 @@
       if (!running) return;
       if (now - last < 40) { requestAnimationFrame(frame); return; }
       last = now; t += 0.012;
+      const raw = M.audio ? M.audio.level() : 0;
+      lvl += (raw - lvl) * 0.25; kick *= 0.9;
+      const gainA = 0.85 + Math.min(2.2, lvl * 16) + kick;
       const hue = getComputedStyle(document.body).getPropertyValue('--hue') || 172;
       g.clearRect(0, 0, w, h);
       for (let k = 0; k < 3; k++) {
         g.beginPath();
-        const amp = h * (0.035 + k * 0.018), y0 = h * (0.62 + k * 0.1), f = 0.004 + k * 0.0021;
+        const amp = h * (0.035 + k * 0.018) * gainA, y0 = h * (0.62 + k * 0.1), f = 0.004 + k * 0.0021;
         for (let x = 0; x <= w; x += 6) {
           const env = Math.exp(-Math.pow((x / w - 0.5 - 0.25 * Math.sin(t * 0.3 + k)) * 2.2, 2));
           const y = y0 + amp * env * Math.sin(x * f + t * (1.6 + k * 0.7)) * Math.cos(x * f * 0.31 - t * 0.5);
           x ? g.lineTo(x, y) : g.moveTo(x, y);
         }
-        g.strokeStyle = 'hsla(' + hue + ',80%,60%,' + (0.16 - k * 0.04) + ')';
+        g.strokeStyle = 'hsla(' + hue + ',80%,60%,' + Math.min(0.42, (0.16 - k * 0.04) * (1 + kick * 0.5)) + ')';
         g.lineWidth = (2 - k * 0.5) * (G.devicePixelRatio || 1);
         g.stroke();
       }

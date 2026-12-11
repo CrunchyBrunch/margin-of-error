@@ -34,6 +34,15 @@ Every generator is randomised. A run never repeats the same numbers, and novel v
 - **Mock exam.** Blueprint-weighted and timed, with no feedback until the end.
 - **Map.** Each skill tile moves fog → seen → fragile → solid → proven. Proven needs a delayed win, a novel-surface win and your latest attempt correct.
 
+## Sound and motion
+
+- **Music** is generated live with Web Audio, in a different key for each course. There are no audio files, so it works offline.
+- **While you solve**, the music drops to a steady pad with no melody. Changing background sound competes with working memory (the irrelevant-sound effect). Melody comes back between problems.
+- **Mock exams** stay near-silent, like the exam room. A chime sounds at 5 min and 1 min left.
+- **Effects** are tuned to the chord that is playing: chip clinks scale with your bet, wins arpeggiate, confident misses and nemesis spawns hit harder.
+- **Controls:** the speaker button opens Sound, Music and Effects settings. Press `M` to mute or unmute music. Stats → Settings has the same controls and a Motion switch.
+- Motion respects the system "reduce motion" setting.
+
 ## Verify
 
 ```
@@ -57,4 +66,5 @@ Pushing to `main` updates the site. The service worker is network-first, so chan
 - AE 311: EXAM-TOPICS-F26 was not in Drive. Coverage follows L3, L5, HW 7, HW 8 and the in-class problems.
 - AE 310: check Canvas for whether a note sheet is allowed on Exam 4.
 - The readiness percentages are an unvalidated model estimate. Compare them with your real scores after each exam.
+- iPhone: the ring/silent switch mutes web audio. Flip it to hear sound.
 - Concept answers are self-marked against key ideas. The game flags an idea you tick if your answer does not contain words for it.

@@ -1,8 +1,8 @@
 /* Margin of Error — service worker. Network-first (so updates arrive), cache fallback (so it works offline). */
-const CACHE = 'moe-v2';
+const CACHE = 'moe-v3';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
-  './js/util.js', './js/engine.js', './js/fx.js', './js/ui.js', './js/app.js',
+  './js/util.js', './js/engine.js', './js/fx.js', './js/audio.js', './js/ui.js', './js/app.js',
   './js/packs/ae309.js', './js/packs/math231.js', './js/packs/ae310.js', './js/packs/math220.js', './js/packs/ae311.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/icon.svg',
 ];
