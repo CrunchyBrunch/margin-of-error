@@ -114,6 +114,10 @@ check('parse -y^2 sin xy', near(P('-y^2 sin xy', { x: 0.5, y: 2 }), -4 * Math.si
 check('parse sin^2(x)', near(P('sin^2(x)', { x: 0.3 }), Math.sin(0.3) ** 2, 1e-12));
 check('parse sin^2 x + cos^2 x = 1', near(P('sin^2 x + cos^2 x', { x: 0.7 }), 1, 1e-12));
 check('parse x⁻¹ and x²y³', near(P('x⁻¹', { x: 4 }), 0.25, 1e-12) && P('x²y³', { x: 2, y: 3 }) === 108);
+check('parse √3 e^t = √3·e^t', near(P('√3 e^t', { t: 1 }), Math.sqrt(3) * Math.E, 1e-12));
+check('parse √3(e^2 − 1)', near(P('√3(e^2 − 1)'), Math.sqrt(3) * (Math.E ** 2 - 1), 1e-12));
+check('parse √2 x = √2·x', near(P('√2 x', { x: 3 }), 3 * Math.SQRT2, 1e-12));
+check('parse √(4/13)', near(P('√(4/13)'), Math.sqrt(4 / 13), 1e-12));
 check('parse |x-5|', P('|x-5|', { x: 2 }) === 3);
 check('parse ln x + 1 stops at +', near(P('ln x + 1', { x: Math.E }), 2, 1e-12));
 check('exprEquiv', M.exprEquiv('2xy + y^2', 'y*(2x+y)', ['x', 'y']).ok);

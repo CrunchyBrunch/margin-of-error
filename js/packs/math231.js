@@ -179,8 +179,37 @@
       solution: eq('PQ = ' + vstr(sub(Q, P)) + ', PR = ' + vstr(sub(R, P)), 'PQ × PR = ' + vstr(c) + ', |PQ × PR| = √' + n + ' = ' + full.disp, (tri ? 'Triangle = ½|PQ × PR| = <b>' + half.disp + '</b>' : 'Parallelogram = |PQ × PR| = <b>' + full.disp + '</b>')) };
   } });
 
-  add({ id: 'math231.plane', topic: '12', name: 'Planes & lines', weight: 1.3, cat: 'L', family: 'geometry', gen(rng) {
-    const s = rng.pick(['3pts', 'pt-normal', 'intersect', 'line']);
+  add({ id: 'math231.plane', topic: '12', name: 'Planes & lines', weight: 1.5, cat: 'L', family: 'geometry', gen(rng) {
+    const s = rng.pick(['3pts', 'pt-normal', 'intersect', 'line', 'planes-angle', 'planes-line', 'pt-dist']);
+    const plH = (n) => poly([[n[0], 1, 0, 0], [n[1], 0, 1, 0], [n[2], 0, 0, 1]]).h;
+    if (s === 'planes-angle') {
+      // normals with u·v ≥ 0, so the acute-angle and angle-between-normals conventions agree
+      const fam = rng.pick([[[1, 1, 0], [1, 0, 1], 'pi/3', 'π/3'], [[1, 0, 0], [1, 1, 0], 'pi/4', 'π/4'], [[1, 2, 2], [2, -2, 1], 'pi/2', 'π/2'], [[1, 1, 1], [1, 1, -2], 'pi/2', 'π/2'], [[0, 1, 1], [1, 0, 1], 'pi/3', 'π/3'], [[1, 0, 1], [0, 0, 1], 'pi/4', 'π/4']]);
+      const k1 = rng.int(1, 3), k2 = rng.int(1, 3), perm = rng.shuffle([0, 1, 2]);
+      const N1 = perm.map((i) => k1 * fam[0][i]), N2 = perm.map((i) => k2 * fam[1][i]), d1 = rng.int(-5, 5), d2 = rng.int(-5, 5), dd = dot(N1, N2);
+      return { surface: s, cat: 'S', prompt: 'Find the angle θ (in radians, 0 ≤ θ ≤ π/2) between the planes <b>' + plH(N1) + ' = ' + d1 + '</b> and <b>' + plH(N2) + ' = ' + d2 + '</b>.',
+        triage: { q: 'Which vectors carry the angle?', a: 'The normals: cos θ = |n₁·n₂| / (|n₁||n₂|).' },
+        steps: [exprStep({ label: 'n₁·n₂', answer: dd }), exprStep({ label: 'θ', answer: fam[2], display: fam[3], traps: [{ id: 'angle_cos', value: Math.acos(Math.max(-1, Math.min(1, dd))) }] })],
+        solution: eq('n₁ = ' + vstr(N1) + ', n₂ = ' + vstr(N2) + ', n₁·n₂ = ' + dd, 'cos θ = ' + dd + ' / (' + sqrtStr(n2(N1)) + '·' + sqrtStr(n2(N2)) + ') → θ = <b>' + fam[3] + '</b>') };
+    }
+    if (s === 'planes-line') {
+      let n1, m2, c; do { n1 = nonzeroVec(rng, -3, 3); m2 = nonzeroVec(rng, -3, 3); c = cross(n1, m2); } while (c[2] === 0);
+      const P = vecNice(rng, -3, 3), d1 = dot(n1, P), d2 = dot(m2, P);
+      const g = Math.abs(c.reduce((x, y) => M.gcd(x, y), 0)) || 1, v = scl(1 / g, c), jf = [v[0], -v[1], v[2]];
+      return { surface: s, cat: 'S', prompt: 'The planes <b>' + plH(n1) + ' = ' + d1 + '</b> and <b>' + plH(m2) + ' = ' + d2 + '</b> meet in a line. Find a direction vector for the line and the point on it with z = ' + P[2] + '.',
+        triage: { q: 'Which direction lies in both planes?', a: 'One perpendicular to both normals: v = n₁ × n₂. For a point, fix z and solve the 2×2 system.' },
+        steps: [vecStep({ label: 'Direction', answer: v, parallel: true, traps: v[1] && (v[0] || v[2]) ? [{ id: 'cross_sign', value: jf }] : [] }), vecStep({ label: 'Point with z = ' + P[2], answer: P, placeholder: '(x, y, z)' })],
+        solution: eq('v = n₁ × n₂ = ' + vstr(n1) + ' × ' + vstr(m2) + ' = ' + vstr(c) + (g > 1 ? ' ∥ ' + vstr(v) : ''), 'z = ' + P[2] + ': ' + n1[0] + 'x + ' + n1[1] + 'y = ' + (d1 - n1[2] * P[2]) + ', ' + m2[0] + 'x + ' + m2[1] + 'y = ' + (d2 - m2[2] * P[2]) + ' → <b>(' + P.join(', ') + ')</b>', 'Line: (' + P.join(', ') + ') + t' + vstr(v)) };
+    }
+    if (s === 'pt-dist') {
+      const q = rng.pick(QUADS), n = permute(rng, signed(rng, q.slice(0, 3))), m = q[3], d = rng.int(-6, 6);
+      let Q; do { Q = vecNice(rng, -3, 3); } while (dot(n, Q) === d);
+      const num = Math.abs(dot(n, Q) - d);
+      return { surface: s, cat: 'S', prompt: 'Find the distance from the point Q = (' + Q.join(', ') + ') to the plane <b>' + plH(n) + ' = ' + d + '</b>.',
+        triage: { q: 'Formula?', a: 'Distance = |n·Q − d| / |n| for the plane n·x = d.' },
+        steps: [exprStep({ label: 'Distance', answer: num / m, display: fr(num / m), traps: [{ id: 'norm_sq', value: num / (m * m) }] })],
+        solution: eq('n = ' + vstr(n) + ', |n| = √' + m * m + ' = ' + m, 'n·Q − d = ' + dot(n, Q) + ' − (' + d + ') = ' + (dot(n, Q) - d), 'Distance = |' + (dot(n, Q) - d) + '| / ' + m + ' = <b>' + fr(num / m) + '</b>') };
+    }
     if (s === 'intersect') {
       const n = nonzeroVec(rng, -3, 3), P = vecNice(rng, -3, 3);
       let d; do { d = nonzeroVec(rng, -2, 2); } while (dot(n, d) === 0);
@@ -235,7 +264,29 @@
   } });
 
   // ======================= Chapter 13 =======================
-  add({ id: 'math231.vderiv', topic: '13', name: 'Derivatives & tangent lines of r(t)', weight: 1.0, cat: 'S', family: 'curve', gen(rng) {
+  add({ id: 'math231.vderiv', topic: '13', name: 'Derivatives, tangent lines, T and N', weight: 1.1, cat: 'S', family: 'curve', gen(rng) {
+    if (rng.chance(0.4)) {
+      if (rng.chance(0.6)) { // helix: T and N
+        let [a, b, c] = rng.pick(PAIRS); if (rng.chance(0.5)) [a, b] = [b, a];
+        // [label html, ascii, value, sin = sn√sr/sd, cos = cn√cr/cd]
+        const [tl, , tv, [sn, sr, sd], [cn, cr, cd]] = rng.pick([['0', '0', 0, [0, 1, 1], [1, 1, 1]], ['π/2', 'pi/2', Math.PI / 2, [1, 1, 1], [0, 1, 1]], ['π', 'pi', Math.PI, [0, 1, 1], [-1, 1, 1]], ['π/3', 'pi/3', Math.PI / 3, [1, 3, 2], [1, 1, 2]], ['π/6', 'pi/6', Math.PI / 6, [1, 1, 2], [1, 3, 2]]]);
+        const Tv = [-a * Math.sin(tv) / c, a * Math.cos(tv) / c, b / c], Nv = [-Math.cos(tv), -Math.sin(tv), 0];
+        const Td = '⟨' + [radFrac(-a * sn, sr, sd * c).disp, radFrac(a * cn, cr, cd * c).disp, fr(b / c)].join(', ') + '⟩';
+        const Nd = '⟨' + [radFrac(-cn, cr, cd).disp, radFrac(-sn, sr, sd).disp, '0'].join(', ') + '⟩';
+        const rp = [-a * Math.sin(tv), a * Math.cos(tv), b];
+        return { surface: 'unitTN', prompt: 'r(t) = ⟨' + a + ' cos t, ' + a + ' sin t, ' + b + 't⟩. Find the unit tangent vector T(' + tl + ') and the principal unit normal N(' + tl + ').',
+          triage: { q: 'Definitions?', a: 'T = r′/|r′|;  N = T′/|T′|.' },
+          steps: [vecStep({ label: 'T(' + tl + ')', answer: Tv, display: Td, traps: [{ id: 'norm_sq', value: scl(1 / (c * c), rp) }] }), vecStep({ label: 'N(' + tl + ')', answer: Nv, display: Nd })],
+          solution: eq("r′ = ⟨−" + a + ' sin t, ' + a + ' cos t, ' + b + '⟩, |r′| = √(' + a * a + ' + ' + b * b + ') = ' + c, 'T(t) = (1/' + c + ')⟨−' + a + ' sin t, ' + a + ' cos t, ' + b + '⟩ → T(' + tl + ') = <b>' + Td + '</b>', "T′(t) = (1/" + c + ')⟨−' + a + ' cos t, −' + a + ' sin t, 0⟩, |T′| = ' + a + '/' + c + ' → N(t) = ⟨−cos t, −sin t, 0⟩', 'N(' + tl + ') = <b>' + Nd + '</b>  (points toward the z-axis)') };
+      }
+      // r = <2t, t², ln t>: |r′| = 2t + 1/t, T = <2t, 2t², 1>/(2t² + 1)
+      const t0 = rng.pick([1, 2, 3]), D = 2 * t0 * t0 + 1, sp = D / t0;
+      const Tv = [2 * t0 / D, 2 * t0 * t0 / D, 1 / D], rp = [2, 2 * t0, 1 / t0];
+      return { surface: 'unitT', prompt: 'r(t) = ⟨2t, t², ln t⟩. Find the speed |r′(' + t0 + ')| and the unit tangent vector T(' + t0 + ').',
+        triage: { q: 'Definition?', a: 'T = r′/|r′|.' },
+        steps: [exprStep({ label: '|r′(' + t0 + ')|', answer: sp, display: fr(sp), traps: [{ id: 'norm_sq', value: sp * sp }] }), vecStep({ label: 'T(' + t0 + ')', answer: Tv, display: vstr(Tv), traps: [{ id: 'norm_sq', value: scl(1 / (sp * sp), rp) }] })],
+        solution: eq("r′(t) = ⟨2, 2t, 1/t⟩, |r′|² = 4 + 4t² + 1/t² = (2t + 1/t)²", "r′(" + t0 + ') = ' + vstr(rp) + ', |r′(' + t0 + ')| = ' + fr(sp), 'T(' + t0 + ') = r′/|r′| = <b>' + vstr(Tv) + '</b>') };
+    }
     const a = rng.nz(-3, 3), b = rng.int(-3, 3), c = rng.nz(-2, 2), k = rng.nz(-2, 2), t0 = rng.pick([0, 1]);
     // r(t) = < a t^2 + b, c t^3, e^{k t} > or with t0=1: < a t² + b, c t³, k t² − t >
     const useExp = t0 === 0;
@@ -465,7 +516,19 @@
     const T = quadF(rng); if (rng.chance(0.4)) T.push([rng.nz(-1, 1), 2, 1]);
     const a = rng.int(-2, 2), b = rng.int(-2, 2);
     const g = [polyEval(polyD(T, 0), [a, b]), polyEval(polyD(T, 1), [a, b])];
-    const s = rng.pick(['dir', 'dir', 'max']);
+    const s = rng.pick(['dir', 'dir', 'max', 'dir3', 'dir3']);
+    if (s === 'dir3') { // f(x, y, z) = a x²y + b yz² + c xz + d x
+      const A = rng.nz(-2, 2), B = rng.nz(-2, 2), C = rng.int(-3, 3), Dc = rng.int(-3, 3);
+      const T3 = [[A, 2, 1, 0], [B, 0, 1, 2], [C, 1, 0, 1], [Dc, 1, 0, 0]];
+      let P, G, tries = 0; do { P = [rng.int(-2, 2), rng.int(-2, 2), rng.int(-2, 2)]; G = [0, 1, 2].map((k) => polyEval(polyD(T3, k), P)); } while (G.every((x) => x === 0) && ++tries < 30);
+      if (G.every((x) => x === 0)) { P = [1, 1, 1]; G = [0, 1, 2].map((k) => polyEval(polyD(T3, k), P)); }
+      const q = rng.pick(QUADS.slice(0, 5)), v = permute(rng, signed(rng, q.slice(0, 3))), m = q[3], Dv = dot(G, v);
+      const mx = radFrac(1, n2(G), 1), Ps = '(' + P.join(', ') + ')';
+      return { surface: s, prompt: 'f(x, y, z) = ' + poly(T3).h + '. At P = ' + Ps + ', find ∇f(P), the directional derivative in the direction of <b>v = ' + vstr(v) + '</b>, and the maximum rate of increase of f at P.',
+        triage: { q: 'What must happen to v first?', a: 'Normalize: u = v/|v|. Then D_u f = ∇f · u. The maximum rate is |∇f|.' },
+        steps: [vecStep({ label: '∇f' + Ps, answer: G, placeholder: '<f_x, f_y, f_z>' }), exprStep({ label: 'D_u f', answer: Dv / m, display: fr(Dv / m), traps: [{ id: 'dir_unit', value: Dv }] }), exprStep({ label: 'Max rate', answer: mx.asc, display: mx.disp, traps: [{ id: 'norm_sq', value: n2(G) }] })],
+        solution: eq('f_x = ' + poly(polyD(T3, 0)).h + ', f_y = ' + poly(polyD(T3, 1)).h + ', f_z = ' + poly(polyD(T3, 2)).h, '∇f' + Ps + ' = ' + vstr(G), '|v| = ' + m + ', D_u f = ∇f·v/|v| = ' + Dv + '/' + m + ' = <b>' + fr(Dv / m) + '</b>', 'Max rate = |∇f| = √' + n2(G) + ' = <b>' + mx.disp + '</b>') };
+    }
     if (s === 'max' && (g[0] || g[1])) {
       const m = radFrac(1, n2(g), 1);
       return { surface: s, prompt: 'f(x, y) = ' + poly(T).h + '. At (' + a + ', ' + b + '), in which direction (as a unit vector) does f increase fastest, and what is that maximum rate?',

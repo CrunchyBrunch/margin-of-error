@@ -3,6 +3,7 @@
    Sources: "MATH 220 Syllabus - Fall 2026.pdf" (section objectives), graded "Math 200 Exam 1.pdf" (Midterm 1, Q1/Q2/Q10/Q12). */
 (function (G) {
   'use strict';
+  const rad = (f) => (/\//.test(f) ? '√(' + f + ')' : '√' + f); // √(4/13), never the ambiguous √4/13
   const M = G.MOE;
 
   // ---------- helpers ----------
@@ -435,8 +436,8 @@
     const k = dot(y, u) / dot(u, u), yh = u.map((x) => k * x), z = y.map((x, i) => x - yh[i]);
     const dist2 = dot(z, z);
     return { surface: 'line', prompt: 'Let y = ' + vH(y) + ' and u = ' + vH(u) + '. Find the orthogonal projection of y onto L = Span{u}, and the distance from y to L.',
-      steps: [vecStep({ label: 'ŷ = proj_L y', answer: yh, display: vH(yh), traps: [{ id: 'proj_norm', value: u.map((x) => (dot(y, u) / Math.sqrt(dot(u, u))) * x) }] }), exprStep({ label: 'Distance', answer: Math.sqrt(dist2), display: '√' + fr(dist2) })],
-      solution: eq('ŷ = (y·u / u·u)u = (' + dot(y, u) + '/' + dot(u, u) + ')' + vH(u) + ' = <b>' + vH(yh) + '</b>', 'z = y − ŷ = ' + vH(z) + ', distance = ‖z‖ = <b>√' + fr(dist2) + '</b>') };
+      steps: [vecStep({ label: 'ŷ = proj_L y', answer: yh, display: vH(yh), traps: [{ id: 'proj_norm', value: u.map((x) => (dot(y, u) / Math.sqrt(dot(u, u))) * x) }] }), exprStep({ label: 'Distance', answer: Math.sqrt(dist2), display: rad(fr(dist2)) })],
+      solution: eq('ŷ = (y·u / u·u)u = (' + dot(y, u) + '/' + dot(u, u) + ')' + vH(u) + ' = <b>' + vH(yh) + '</b>', 'z = y − ŷ = ' + vH(z) + ', distance = ‖z‖ = <b>' + rad(fr(dist2)) + '</b>') };
   } });
 
   add({ id: 'math220.projW', topic: '6', name: 'Projection onto a subspace (orthogonal basis)', weight: 1.3, cat: 'L', family: 'ortho', gen(rng) {

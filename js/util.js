@@ -157,7 +157,8 @@
           // No parentheses: the argument is the whole implicit product ("sin 2x" = sin(2x), "cos xy" = cos(xy)),
           // stopping at an explicit operator or the next function ("sin x cos y" = sin(x)·cos(y)).
           arg = power();
-          while (peek() && peek().implicit && toks[p + 1] && toks[p + 1].t !== 'fn') { eat(); const a = arg, b = power(); arg = (env) => a(env) * b(env); }
+          // Radicals and abs take only the next factor: "√3 e^t" = √3·e^t, "√2 x" = √2·x.
+          while (t.v !== 'sqrt' && t.v !== 'abs' && peek() && peek().implicit && toks[p + 1] && toks[p + 1].t !== 'fn') { eat(); const a = arg, b = power(); arg = (env) => a(env) * b(env); }
         }
         const g = (env) => f(arg(env));
         return fexp ? (env) => Math.pow(g(env), fexp(env)) : g;
